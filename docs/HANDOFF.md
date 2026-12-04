@@ -377,6 +377,29 @@ The Tuesday plan ran on Thursday 2026-10-08, solo, first in the small office and
 
 **Next robot session:** side talk with two people (#19, #25), the continuation rule (#26), remembering where people were (#27), voice direction for "come to me" (#24, #12), shorter replies, and 2 fps camera load.
 
+## Robot session 2026-12-04: a group of students, with an external camera
+
+About 22 minutes in a classroom: the tester, plus a group of students who agreed to be recorded for this research. Marked `others`. A GoPro in the corner behind Pepper recorded the whole session. It was synced to Pepper's records by matching Pepper's utterance clips in the GoPro audio: about 0.1 s, no drift. Everything is kept locally in the session folder (`gopro/`, `analysis/`). Aggregates are in #39.
+
+**The tester's view:** latency is workable; tracking people and directions is the main problem.
+
+**What the video showed (#39)**
+- The microphones were better than Pepper treats them. Across 53 turns scored against sensor-grade truth, the median error was 17°. Readings labelled "ok" had a median error of 9°.
+- Taking the largest cluster of sounds instead of the mean raised the share within 20° from 51% to 72%.
+- The search failures came from how readings were used: a good reading labelled "do not turn", a turn of 60° where about 160° was needed, and the mind reasoning out positions from conversation history.
+- Voice ID put the voice of a student behind Pepper on the tester (12 of 15 utterances).
+- Pepper's camera saw nobody in 66% of its frames, with the head pitched up at a seated room.
+
+**External camera as truth:** this worked where conversational anchors misled. The tester wants more sessions like it. Frames went to Claude Code for speaker attribution as a trial (`docs/DATA_FLOWS.md`); the recording consent is to be updated to cover it.
+
+**Next round of fixes**
+1. Largest-cluster voice bearing, and trusting clustered readings.
+2. The automatic search routine: audio, then a turn with head and body together, then camera confirmation, then sweep on.
+3. One room model given to the mind as clock directions.
+4. Head pitch for seated people.
+5. A sync chirp at session start and end (#39).
+6. The animation library for the mind (#40). The list of installed animations is saved on the next robot start.
+
 ## Session records
 
 Every robot session is recorded in full and reviewed afterwards; real interactions (the 2026-10-01 visitors, for example) are the main source of fixes. How, and the privacy rules, are in `CLAUDE.md` under "Session records". Records so far (local, git-ignored):
@@ -447,5 +470,7 @@ The previous session's standing instruction from the user: once Pepper is on the
 - face identity across encounters, opt-in (#14), which the tester now wants;
 - voice direction (#31) and things seen as people (#32);
 - more of the reflection loop: initiative has been judged and kept.
+
+Since 2026-12-04 the top of the list is the direction work in #39, then the animation library (#40).
 
 `ROADMAP.md` has the full plan.

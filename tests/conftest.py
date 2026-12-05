@@ -87,6 +87,10 @@ def mock_connection(connection_config):
     bridge.play_animation = AsyncMock(return_value={"ok": True})
     bridge.neutral_pose = AsyncMock(return_value={"joints": 15})
     bridge.list_animations = AsyncMock(return_value=["animations/Stand/Gestures/Hey_1"])
+    bridge.installed_behaviors = AsyncMock(
+        return_value={"animations": ["animations/Stand/Gestures/Hey_1"], "behaviors": []}
+    )
+    bridge.play_timeline = AsyncMock(return_value={"completed": True, "duration": 1.0})
     bridge.set_eye_leds = AsyncMock(return_value={"ok": True})
     bridge.set_chest_leds = AsyncMock(return_value={"ok": True})
     bridge.emergency_stop = AsyncMock(return_value={"ok": True})

@@ -170,6 +170,7 @@ class PepperRobot:
         self.actuators = ActuatorManager(self.connection)
         self.state = RobotState()
         self.animations: List[str] = []
+        self.other_behaviors: List[str] = []  # installed behaviours outside animations/ (apps, dances; #40)
         self.last_photo: Optional[Photo] = None
         self.last_head_yaw: Optional[float] = None  # last commanded head yaw (any caller), degrees
         self.last_head_move_at: Optional[float] = None  # time.monotonic() of the last head move
@@ -283,8 +284,13 @@ class PepperRobot:
 
     async def load_animations(self) -> List[str]:
         try:
-            self.animations = await self.bridge.list_animations()
-            self.logger.info(f"Robot reports {len(self.animations)} installed animations")
+            installed = await self.bridge.installed_behaviors()
+            self.animations = installed["animations"]
+            self.other_behaviors = installed["behaviors"]
+            self.logger.info(
+                f"Robot reports {len(self.animations)} installed animations and {len(self.other_behaviors)} other "
+                "behaviours"
+            )
         except Exception as exc:
             self.logger.warning(f"Could not list animations: {exc}")
             self.animations = []
@@ -434,6 +440,10 @@ class PepperRobot:
 
     async def play_animation(self, name: str) -> Dict[str, Any]:
         return await self.bridge.play_animation(name)
+
+    async def play_timeline(self, names: List[str], times: List[List[float]], angles: List[List[float]]) -> Dict:
+        """A keyframe timeline from Choregraphe's library (#40): joints only, never the base."""
+        return await self.bridge.play_timeline(names, times, angles)
 
     async def sync_chirp(self) -> Dict[str, Any]:
         """A short rising sweep from the speaker, to line up an external camera's recording (#39)."""

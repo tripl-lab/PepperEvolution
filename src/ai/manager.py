@@ -40,11 +40,21 @@ from ..orchestra.engines import for_model as engine_for_model
 from ..orchestra import route
 from ..orchestra.ledger import OutcomeWatch, TurnIds, digest
 from ..orchestra.route import GateSituation, Thresholds, accept_route, decide_turn, gate_verdicts
-from .models import CLOSING, ERROR_TEXT, MAP_PROMPT, MEMORY_PROMPT, SEARCH_PROMPT, SYSTEM_PROMPT, AIProvider, AIResponse
+from .models import (
+    ANIMATION_PROMPT,
+    CLOSING,
+    ERROR_TEXT,
+    MAP_PROMPT,
+    MEMORY_PROMPT,
+    SEARCH_PROMPT,
+    SYSTEM_PROMPT,
+    AIProvider,
+    AIResponse,
+)
 from .speech import SpeechStreamer, looks_like_tool_xml, strip_animation_tags, strip_tool_xml
 from .tool_executor import ToolExecutor
 from .search import PersonSearch
-from .tools import MAP_TOOLS, MEMORY_TOOLS, SEARCH_TOOLS, TOOLS
+from .tools import MAP_TOOLS, MEMORY_TOOLS, SEARCH_TOOLS, TOOLS, library_tools
 
 ResponseCallback = Callable[[Dict[str, Any]], Awaitable[None]]
 PartialCallback = Callable[[str], Awaitable[None]]
@@ -912,6 +922,14 @@ class AIManager:
         self.executor.navigator = navigator
         self.tools = self.tools + MAP_TOOLS
         self.system_prompt = self.system_prompt.replace(CLOSING, MAP_PROMPT + CLOSING)
+
+    def use_animation_library(self, library: Any):
+        """ANIMATION_LIBRARY (#40): play_animation over the whole library, browse_animations and their instructions.
+        Called once at start-up, before the first turn, so the cached prompt never changes mid-session."""
+        self.executor.library = library
+        play, browse = library_tools(library.favourites())
+        self.tools = [play if t["name"] == "play_animation" else t for t in self.tools] + [browse]
+        self.system_prompt = self.system_prompt.replace(CLOSING, ANIMATION_PROMPT + CLOSING)
 
     def use_search(self):
         """PERSON_SEARCH (#39): the find_person tool and its instructions. Called once at start-up, before the first

@@ -75,6 +75,12 @@ SEARCH_PROMPT = """
 Finding people
 - When you are asked to face, find, turn to or come to someone you cannot see, call find_person instead of turning and looking step by step. It turns your body (head straight, so the two stay together) towards where their voice came from, looks, and keeps looking to either side and on round until it sees someone, then turns you to face them. Give it yaw or clock when the person said where they are ("I'm at your 3 o'clock": clock 3); otherwise it uses their voice. It never drives: once it has found them, drive towards them as usual. If it found nobody, say so and ask them to say something or wave."""
 
+ANIMATION_PROMPT = """
+
+Animations
+- You know a large library of animations: dances, animals, music, sports, moods and gestures. When asked to dance or show something, play one of the favourites (a dance is a timeline of 10-50 s, not a 2 s gesture); browse_animations finds the rest. Say what you are about to do first, briefly.
+- Long ones sweep your arms and bend at the hip: they need you standing and nobody within a metre, and play_animation refuses otherwise; ask people to step back. "Stop" ends one at once."""
+
 REFUSAL_TEXT = "I'd rather not do that one, but I'm happy to help with something else."
 ERROR_TEXT = "Sorry, I lost my train of thought for a moment. Could you say that again?"
 

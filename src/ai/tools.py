@@ -346,3 +346,36 @@ SEARCH_TOOLS: List[Dict[str, Any]] = [
 ]
 
 SEARCH_TOOL_NAMES = [t["name"] for t in SEARCH_TOOLS]
+
+
+def library_tools(favourites: List[str]) -> List[Dict[str, Any]]:
+    """#40: play_animation over the whole library, and browse_animations."""
+    return [
+        {
+            "name": "play_animation",
+            "description": "Play an animation: one installed on you (animations/...) or a timeline from Choregraphe's "
+            "library (timeline/...), movements only. Favourites, for 'dance' or 'show us something': "
+            + ", ".join(favourites)
+            + ". Gestures: "
+            + _animation_help()
+            + ". Use browse_animations to find others.",
+            "input_schema": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "description": "e.g. 'timeline/Disco' or 'Hey_1'."}},
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "browse_animations",
+            "description": "List the animations you can play: with no input, the categories and how many each has; "
+            "with a category (e.g. 'dances', 'animals', 'dialogue: affirmation', 'emotions: positive') or words "
+            "(e.g. 'guitar'), the matching ones, with their length in seconds where known.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string", "description": "A category, or part of one."},
+                    "query": {"type": "string", "description": "Words in the animation's name."},
+                },
+            },
+        },
+    ]

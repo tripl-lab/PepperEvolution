@@ -327,6 +327,20 @@ class BridgeClient:
         data = await self._get("/animations")
         return list(data.get("animations", []))
 
+    async def installed_behaviors(self) -> Dict[str, List[str]]:
+        """Installed animations and (bridge from 2026-12-05 on) every other installed behaviour (#40)."""
+        data = await self._get("/animations")
+        return {"animations": list(data.get("animations", [])), "behaviors": list(data.get("behaviors", []))}
+
+    async def play_timeline(self, names: List[str], times: List[List[float]], angles: List[List[float]]) -> Dict:
+        """A keyframe timeline (#40): joints only; the bridge refuses the base and anything over 60 s."""
+        longest = max((t[-1] for t in times if t), default=0.0)
+        return await self._post(
+            "/motion/timeline",
+            json={"names": names, "times": times, "angles": angles},
+            timeout=max(self.action_timeout, longest + 15.0),
+        )
+
     # ------------------------------------------------------------------
     # Tablet
     # ------------------------------------------------------------------

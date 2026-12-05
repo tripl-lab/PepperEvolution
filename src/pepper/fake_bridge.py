@@ -337,6 +337,14 @@ class FakeBridgeClient:
         await asyncio.sleep(0.3)
         return result
 
+    async def installed_behaviors(self) -> Dict[str, List[str]]:
+        return {"animations": await self.list_animations(), "behaviors": []}
+
+    async def play_timeline(self, names: List[str], times: List[List[float]], angles: List[List[float]]) -> Dict:
+        result = self._record("play_timeline", joints=len(names))
+        await asyncio.sleep(0.3)
+        return {**result, "completed": True, "duration": max((t[-1] for t in times if t), default=0.0)}
+
     async def sync_chirp(self) -> Dict[str, Any]:
         self._record("sync_chirp")
         return {"started_at": time.time(), "lead_s": 0.01, "played_s": 0.6, "seconds": 0.6}

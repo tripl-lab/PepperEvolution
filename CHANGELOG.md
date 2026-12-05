@@ -10,6 +10,21 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **The animation library for the mind (#40, `ANIMATION_LIBRARY`, off by default).** On 2026-12-04 "go ahead and
+  dance" produced a 2-3 s gesture.
+  - `src/ai/animations.py` reads Choregraphe's 99 Pepper timelines (3 dances, 3 animals, 2 music, 2 sports, 3 fun,
+    9 moods, 77 dialogue gestures) from the local Choregraphe install at start-up (`CHOREGRAPHE_LIBRARY`); none of
+    them is copied into the repository. With the robot's installed animations they form one library, by category.
+  - The mind's `play_animation` takes any of them; `browse_animations` lists categories or finds by words; the dances
+    and showpieces are named in the tool, so "dance for us" plays Disco (16.5 s) rather than a gesture.
+  - The bridge plays a timeline through `ALMotion.angleInterpolation` (`POST /motion/timeline`): joints only, never
+    the wheels. Only each box's own timeline is played, so the "Move To" boxes in Saxophone, Football and Tai Chi
+    Chuan, and all sounds and LEDs, are left out. At most 60 s; `/stop` ends it.
+  - Long timelines (over 5 s) are refused unless Pepper is standing and nobody is within 1 m.
+  - On the virtual Pepper: Disco ran 16.7 s, Elephant 7.3 s, and "stop" ended Tai Chi Chuan at once.
+  - At every start the installed animations and the other installed behaviours (for dance apps outside
+    `animations/`) are saved with the session (`installed_behaviors.json`) and as the latest list in
+    `results/robot/`.
 - **A sync chirp for external cameras (#39, `SYNC_CHIRP`, off by default).** At the start and end of a recorded
   session, Pepper's speaker plays a 0.6 s sweep from 800 to 4000 Hz (bridge: `POST /sync/chirp`, through
   ALAudioPlayer, with the microphone stream muted so the chirp never reaches speech recognition).

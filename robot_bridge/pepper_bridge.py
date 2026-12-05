@@ -161,6 +161,14 @@ def _pose_moved(a, b, degrees, metres):
 
 OBSTACLE_DISTANCE = 0.45  # metres; sonar reading below this counts as an obstacle
 MAX_ANIMATION_SECONDS = 20.0  # looping animations are stopped after this
+# Keyframe timelines sent by the host (#40, Choregraphe's Pepper library): joints only, never the wheels
+TIMELINE_JOINTS = (
+    "HeadYaw", "HeadPitch", "HipPitch", "HipRoll", "KneePitch",
+    "LShoulderPitch", "LShoulderRoll", "LElbowYaw", "LElbowRoll", "LWristYaw", "LHand",
+    "RShoulderPitch", "RShoulderRoll", "RElbowYaw", "RElbowRoll", "RWristYaw", "RHand",
+)  # fmt: skip
+TIMELINE_MAX_SECONDS = 60.0  # Tai Chi Chuan is the longest, 50 s
+TIMELINE_FIRST_KEY = 0.5  # seconds: no joint is asked to reach its first key faster than this
 # Sync chirp (#39): a rising sweep, easy to find by cross-correlation in an external camera's audio
 CHIRP_PATH = "/tmp/pepper_sync_chirp.wav"
 CHIRP_SECONDS = 0.6
@@ -509,6 +517,7 @@ class Robot(object):
         self._awareness_resume = None  # threading.Timer that resumes people tracking after a head move
         self._tracking_held = False  # face tracking switched off by the bridge for a head move or photo
         self._animations = 0  # animations running now (the neutral pose waits for them)
+        self._timeline = None  # (future, joint names) of a running keyframe timeline (#40)
         self.clock = time.time  # injectable for tests
         self.sleep = time.sleep
         self._speech = set()  # qi futures of say() calls in progress, so /speak/stop can end them
@@ -967,6 +976,7 @@ class Robot(object):
         """Stop base motion and any running animation (animations are behaviours)."""
         motion = self.svc("ALMotion")
         self._try(lambda: self.svc("ALBehaviorManager").stopAllBehaviors())
+        self._stop_timeline()
         self._cancel_navigation()
         self._try(motion.stopMove)
         self._try(motion.killMove)
@@ -976,6 +986,7 @@ class Robot(object):
         """Stop everything that moves or talks, without changing stiffness (used on shutdown)."""
         self._try(lambda: self.svc("ALBehaviorManager").stopAllBehaviors())
         self._try(lambda: self.svc("ALTextToSpeech").stopAll())
+        self._stop_timeline()
         self._cancel_navigation()
         motion = self.svc("ALMotion")
         self._try(motion.stopMove)
@@ -1439,6 +1450,57 @@ class Robot(object):
             raise RuntimeError(future.error())
         return {"animation": name, "duration": round(time.time() - started, 2), "completed": completed}
 
+    def play_timeline(self, names, times, angles):
+        """Play a keyframe timeline (#40): per joint, times in seconds and angles in radians (hands 0-1), through
+        ALMotion.angleInterpolation. Joints only (TIMELINE_JOINTS), never the base. /stop ends it."""
+        names = [to_native_str(n) for n in (names or [])]
+        if not names or len(names) != len(times or []) or len(names) != len(angles or []):
+            raise ValueError("names, times and angles must be lists of the same length")
+        unknown = [n for n in names if n not in TIMELINE_JOINTS]
+        if unknown:
+            raise ValueError("not a joint a timeline may move: %s" % ", ".join(unknown))
+        clean_times, clean_angles = [], []
+        for joint_times, joint_angles in zip(times, angles):
+            joint_times = [float(t) for t in joint_times]
+            joint_angles = [float(a) for a in joint_angles]
+            if not joint_times or len(joint_times) != len(joint_angles):
+                raise ValueError("each joint needs as many times as angles")
+            if joint_times[0] < TIMELINE_FIRST_KEY or any(b <= a for a, b in zip(joint_times, joint_times[1:])):
+                raise ValueError("times must rise and start at %.1f s or later" % TIMELINE_FIRST_KEY)
+            clean_times.append(joint_times)
+            clean_angles.append(joint_angles)
+        duration = max(t[-1] for t in clean_times)
+        if duration > TIMELINE_MAX_SECONDS:
+            raise ValueError("timeline too long: %.0f s (at most %.0f)" % (duration, TIMELINE_MAX_SECONDS))
+        if self.halted:
+            raise RuntimeError("robot is halted")
+        motion = self.svc("ALMotion")
+        self._ensure_awake(motion)
+        started = time.time()
+        self._animations += 1
+        try:
+            future = motion.angleInterpolation(names, clean_angles, clean_times, True, _async=True)
+            self._timeline = (future, names)
+            future.wait(int((duration + 5.0) * 1000))
+            stopped = self._timeline is None  # /stop took it
+            completed = future.isFinished() and not stopped
+            if not future.isFinished():
+                self._stop_timeline()
+            elif future.hasError() and not stopped:
+                raise RuntimeError(future.error())
+        finally:
+            self._timeline = None
+            self._animations -= 1
+        return {"duration": round(time.time() - started, 2), "completed": completed, "joints": len(names)}
+
+    def _stop_timeline(self):
+        running, self._timeline = getattr(self, "_timeline", None), None
+        if running is None:
+            return
+        future, names = running
+        self._try(lambda: self.svc("ALMotion").killTasksUsingResources(names))
+        self._try(future.cancel)
+
     def neutral_pose(self):
         """Arms and legs back to StandInit after gestures and animations; the head is left alone.
 
@@ -1616,9 +1678,11 @@ class Robot(object):
             return None
 
     def list_animations(self):
-        behaviors = self.svc("ALBehaviorManager").getInstalledBehaviors()
-        names = sorted(b for b in behaviors if str(b).startswith("animations/"))
-        return {"animations": names, "count": len(names)}
+        """Installed animations, and (#40) every other installed behaviour, such as dance apps, for the record."""
+        behaviors = [to_native_str(b) for b in self.svc("ALBehaviorManager").getInstalledBehaviors()]
+        names = sorted(b for b in behaviors if b.startswith("animations/"))
+        others = sorted(b for b in behaviors if not b.startswith("animations/"))
+        return {"animations": names, "count": len(names), "behaviors": others}
 
     # -- audio ----------------------------------------------------------------
 
@@ -1631,23 +1695,31 @@ class Robot(object):
         if not os.path.exists(CHIRP_PATH):
             write_chirp(CHIRP_PATH)
         player = self.svc("ALAudioPlayer")
-        file_id = player.loadFile(CHIRP_PATH)
+        try:
+            file_id = player.loadFile(CHIRP_PATH)  # preloaded, so play() starts at once
+        except AttributeError:  # the desktop NAOqi's ALAudioPlayer has playFile only
+            file_id = None
         if audio is not None:
             audio.speaking_begin()
         try:
             started = time.time()
-            player.play(file_id)  # blocks until played
+            if file_id is None:
+                player.playFile(CHIRP_PATH)
+            else:
+                player.play(file_id)  # blocks until played
             ended = time.time()
         finally:
             if audio is not None:
                 audio.speaking_end()
-            self._try(lambda: player.unloadFile(file_id))
+            if file_id is not None:
+                self._try(lambda: player.unloadFile(file_id))
         return {
             "started_at": round(started, 4),
             "lead_s": round(started - received, 4),
             "played_s": round(ended - started, 3),
             "seconds": CHIRP_SECONDS,
             "sweep_hz": [CHIRP_FROM, CHIRP_TO],
+            "preloaded": file_id is not None,
         }
 
     def record_audio(self, duration):
@@ -2476,6 +2548,14 @@ class AnimationHandler(JSONHandler):
         return self.run_in_thread(ROBOT.play_animation, self.arg("name", "") or self.arg("animation", ""))
 
 
+class TimelineHandler(JSONHandler):
+    @async_handler
+    def post(self):
+        return self.run_in_thread(
+            ROBOT.play_timeline, self.arg("names", []), self.arg("times", []), self.arg("angles", [])
+        )
+
+
 class SyncChirpHandler(JSONHandler):
     @async_handler
     def post(self):
@@ -3070,6 +3150,7 @@ def make_app():
             (r"/animation", AnimationHandler),
             (r"/animations", AnimationListHandler),
             (r"/sync/chirp", SyncChirpHandler),
+            (r"/motion/timeline", TimelineHandler),
             (r"/awareness", AwarenessHandler),
             (r"/autonomous_life", AutonomousLifeHandler),
             (r"/audio/record", AudioRecordHandler),

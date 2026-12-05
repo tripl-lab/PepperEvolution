@@ -54,6 +54,8 @@ class FakeService:
         return call
 
     def _respond(self, method, args):
+        if method == "loadFile":  # ALAudioPlayer
+            return 7
         if method == "getRobotPosition":
             return list(self.pose)
         if method == "pointAt":  # ALTracker: remember where the arm was sent (shared with ALMotion's hand)
@@ -1645,6 +1647,18 @@ class TestSyncChirp:
         assert names[:2] == ["loadFile", "play"] and "unloadFile" in names
         assert events == ["mute", "unmute"]
         assert result["seconds"] == bridge.CHIRP_SECONDS and "started_at" in result and result["lead_s"] >= 0
+        assert result["preloaded"] is True
+
+    def test_desktop_naoqi_plays_the_file_directly(self, bridge, robot, monkeypatch, tmp_path):
+        monkeypatch.setattr(bridge, "CHIRP_PATH", str(tmp_path / "chirp.wav"))
+        player = robot.session.service("ALAudioPlayer")
+
+        def no_load(*args):
+            raise AttributeError("'Object' object has no attribute 'loadFile'")
+
+        monkeypatch.setattr(player, "loadFile", no_load, raising=False)
+        assert robot.sync_chirp()["preloaded"] is False
+        assert ("playFile", (str(tmp_path / "chirp.wav"),)) in calls(robot, "ALAudioPlayer")
 
     def test_the_finder_uses_the_same_chirp_and_finds_it(self, bridge):
         import numpy as np
@@ -1670,3 +1684,38 @@ class TestSyncChirp:
         audio[48000 * 4 : 48000 * 4 + len(hi)] += 0.3 * hi
         found = finder.find(finder.resample(audio, 48000), finder.chirp(), 1)
         assert abs(found[0][0] - finder.RATE * 4) <= 8
+
+
+# ---------------------------------------------------------------------------
+# Keyframe timelines (#40)
+# ---------------------------------------------------------------------------
+
+
+class TestTimeline:
+    def test_plays_through_angle_interpolation(self, robot):
+        result = robot.play_timeline(["LShoulderPitch"], [[1.0, 2.0]], [[0.5, 1.0]])
+        call = [c for c in calls(robot, "ALMotion") if c[0] == "angleInterpolation"][0]
+        assert call[1][0] == ["LShoulderPitch"] and call[1][2] == [[1.0, 2.0]] and call[1][3] is True
+        assert result["completed"] is True and robot._animations == 0
+
+    def test_refuses_the_base_and_bad_timelines(self, bridge, robot):
+        with pytest.raises(ValueError, match="not a joint"):
+            robot.play_timeline(["WheelFL"], [[1.0]], [[0.0]])
+        with pytest.raises(ValueError, match="same length"):
+            robot.play_timeline(["LHand"], [[1.0], [2.0]], [[0.5]])
+        with pytest.raises(ValueError, match="rise and start"):
+            robot.play_timeline(["LHand"], [[0.1, 2.0]], [[0.5, 0.6]])  # a jump to the first key
+        with pytest.raises(ValueError, match="rise and start"):
+            robot.play_timeline(["LHand"], [[2.0, 1.0]], [[0.5, 0.6]])
+        with pytest.raises(ValueError, match="too long"):
+            robot.play_timeline(["LHand"], [[1.0, bridge.TIMELINE_MAX_SECONDS + 1]], [[0.5, 0.6]])
+
+    def test_stop_kills_a_running_timeline(self, robot):
+        future = type("F", (), {"cancel": lambda self: setattr(self, "cancelled", True)})()
+        robot._timeline = (future, ["LShoulderPitch"])
+        robot.stop()
+        assert ("killTasksUsingResources", (["LShoulderPitch"],)) in calls(robot, "ALMotion")
+        assert future.cancelled and robot._timeline is None
+
+    def test_other_behaviours_are_listed_too(self, robot):
+        assert "behaviors" in robot.list_animations()

@@ -200,3 +200,31 @@ class TestAgainstRealNaoqi:
         await asyncio.sleep(0.5)
         info = await client.audio_stream_info()
         assert info["clients"] == 0
+
+
+class TestTimelinesAndChirp:
+    """#40 and #39 against the desktop NAOqi: a keyframe timeline plays and stops; the chirp plays."""
+
+    async def test_a_timeline_plays_and_stop_ends_it(self, client):
+        import asyncio
+
+        await client.prepare()
+        names = ["LShoulderPitch", "RShoulderPitch"]
+        times = [[1.0, 2.0], [1.0, 2.0]]
+        angles = [[0.5, 1.4], [0.5, 1.4]]
+        result = await client.play_timeline(names, times, angles)
+        assert result["completed"] is True and 1.8 <= result["duration"] <= 3.5
+        long_times = [[1.0, 20.0], [1.0, 20.0]]
+        task = asyncio.ensure_future(client.play_timeline(names, long_times, angles))
+        await asyncio.sleep(2.0)
+        await client.stop()
+        result = await asyncio.wait_for(task, timeout=5)
+        assert result["completed"] is False and result["duration"] < 6
+
+    async def test_never_the_wheels(self, client):
+        with pytest.raises(BridgeError, match="not a joint"):
+            await client.play_timeline(["WheelFL"], [[1.0]], [[0.0]])
+
+    async def test_sync_chirp(self, client):
+        result = await client.sync_chirp()
+        assert result["seconds"] == 0.6 and result["played_s"] > 0.3

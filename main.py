@@ -13,6 +13,7 @@ import asyncio
 import os
 import re
 import sys
+import json
 import time
 from datetime import datetime
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ from src.decide.addressee import MODEL as ADDRESSEE_MODEL  # noqa: E402
 from src.perception import FrameWatcher  # noqa: E402
 from src.perception.scene import ScenePass  # noqa: E402
 from src.perception.vision import MODEL as VISION_MODEL  # noqa: E402
+from src.ai.animations import DEFAULT_LIBRARY, AnimationLibrary, load_timelines  # noqa: E402
 from src.ai.reflection import Reflection  # noqa: E402
 from src.identity.face import DEFAULT_DETECTOR as DEFAULT_FACE_DETECTOR  # noqa: E402
 from src.identity.face import DEFAULT_MODEL as DEFAULT_FACE_MODEL  # noqa: E402
@@ -144,6 +146,8 @@ class Settings:
     look_around: bool = False
     person_search: bool = False
     sync_chirp: bool = False
+    animation_library: bool = False
+    choregraphe_library: str = DEFAULT_LIBRARY
     expectations: bool = False
     local_microphone: Optional[str] = None
     map: bool = False
@@ -226,6 +230,8 @@ class Settings:
             look_around=env_bool("LOOK_AROUND", False),
             person_search=env_bool("PERSON_SEARCH", False),
             sync_chirp=env_bool("SYNC_CHIRP", False),
+            animation_library=env_bool("ANIMATION_LIBRARY", False),
+            choregraphe_library=os.getenv("CHOREGRAPHE_LIBRARY") or DEFAULT_LIBRARY,
             expectations=env_bool("EXPECTATIONS", False),
             local_microphone=os.getenv("LOCAL_MICROPHONE", "").strip() or None,
             map=env_bool("MAP", False),
@@ -401,6 +407,14 @@ class PepperEvolution:
                 "Is the bridge running? (python robot_bridge/deploy.py --status)"
             )
         self.robot.on_event(self.ai_manager.handle_event)
+        self._save_installed_behaviors()
+        if s.animation_library:  # #40: the robot's animations and Choregraphe's timelines, read from the local install
+            timelines = load_timelines(s.choregraphe_library)
+            self.ai_manager.use_animation_library(AnimationLibrary(self.robot.animations, timelines))
+            self.logger.info(
+                f"Animation library: {len(self.robot.animations)} installed, {len(timelines)} Choregraphe timelines"
+                + ("" if timelines else f" (none found under {s.choregraphe_library})")
+            )
         if self.navigator is not None:
             await self.navigator.start()  # load the active map and relocalize where Pepper last was
             if not s.fake_bridge:
@@ -577,6 +591,23 @@ class PepperEvolution:
             return None
         self.logger.info(f"Face identification on: {len(faces.galleries())} enrolled")
         return faces
+
+    def _save_installed_behaviors(self):
+        """#40: the robot's installed animations and other behaviours, with the session and as the latest list
+        (results/robot/, git-ignored), so the library can be studied offline."""
+        lists = {"animations": self.robot.animations, "behaviors": getattr(self.robot, "other_behaviors", [])}
+        if not lists["animations"]:
+            return
+        paths = [os.path.join("results", "robot", "installed_behaviors.json")]
+        if self.recorder is not None:
+            paths.append(self.recorder.path("installed_behaviors.json"))
+        for path in paths:
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(lists, fh, indent=1)
+            except OSError as exc:
+                self.logger.warning(f"Could not save the installed behaviours to {path}: {exc}")
 
     async def _sync_chirp(self, when: str):
         """SYNC_CHIRP (#39): a chirp from Pepper's speaker at the start and end of a recorded session, so an external

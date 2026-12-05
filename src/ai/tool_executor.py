@@ -89,6 +89,7 @@ class ToolExecutor:
         self.world = world  # WorldModel: where the person is, for point_at
         self.navigator: Optional[Any] = None  # src/navigation Navigator, with a map (MAP; #36)
         self.searcher: Optional[Any] = None  # src/ai/search.py PersonSearch (PERSON_SEARCH; #39)
+        self.library: Optional[Any] = None  # src/ai/animations.py AnimationLibrary (ANIMATION_LIBRARY; #40)
         self.logger = logger.bind(module="ToolExecutor")
         self._already: Optional[Any] = None  # (tool name, task) started by the command router this turn
 
@@ -152,6 +153,39 @@ class ToolExecutor:
         if age > self.PHOTO_STALE:
             notes.append(f"That photo is {int(age)} s old; things may have moved since.")
         return yaw, pitch, notes
+
+    REACH = 1.0  # metres: a long showpiece needs nobody closer than this (docs/SAFETY.md)
+
+    async def _play_from_library(self, requested: str) -> ToolOutcome:
+        """#40: an installed animation, or a Choregraphe timeline played by the bridge (joints only)."""
+        found, error = self.library.find(requested)
+        if error:
+            return ToolOutcome.failure(error)
+        if isinstance(found, str):
+            await self.robot.play_animation(found)
+            return ToolOutcome(True, {"animation": found, "meaning": KNOWN_ANIMATIONS.get(found)})
+        timeline = found
+        if self.library.needs_room(timeline):
+            posture = getattr(self.robot.get_state(), "posture", None) if hasattr(self.robot, "get_state") else None
+            if posture and str(posture) not in ("Stand", "StandInit", "StandZero", "Standing"):
+                return ToolOutcome.failure(f"{timeline.name} needs you standing (you are in {posture}); stand first.")
+            close = self._closest_person()
+            if close is not None and close < self.REACH:
+                return ToolOutcome.failure(
+                    f"{timeline.name} sweeps your arms widely and someone is {close:.1f} m away: ask them to step "
+                    "back to at least a metre first."
+                )
+        result = await self.robot.play_timeline(timeline.names, timeline.times, timeline.angles)
+        data: Dict[str, Any] = {"animation": timeline.key, "seconds": timeline.seconds}
+        if isinstance(result, dict) and result.get("completed") is False:
+            return ToolOutcome.failure("The animation was stopped before the end.", **data)
+        data["note"] = "Movements only: Choregraphe's sounds, lights and base moves for it are not played."
+        return ToolOutcome(True, data)
+
+    def _closest_person(self) -> Optional[float]:
+        people = getattr(self.world, "people", None) or []
+        distances = [p.distance for p in people if getattr(p, "distance", None) is not None]
+        return min(distances) if distances else None
 
     async def _find_person(self, inp: Dict[str, Any]) -> ToolOutcome:
         """#39: the search routine (src/ai/search.py): turn towards the voice or a given direction, look, sweep on."""
@@ -308,6 +342,14 @@ class ToolExecutor:
                     "note": "They shook your hand." if taken else "Nobody took your hand; your arm is down again.",
                 },
             )
+
+        if name == "browse_animations":
+            if self.library is None:
+                return ToolOutcome.failure("Only the animations listed under play_animation are known here.")
+            return ToolOutcome(True, self.library.browse(inp.get("category") or None, inp.get("query") or None))
+
+        if name == "play_animation" and self.library is not None:
+            return await self._play_from_library(str(inp.get("name", "")))
 
         if name == "play_animation":
             anim_name, error = self._resolve_animation(str(inp.get("name", "")).strip())

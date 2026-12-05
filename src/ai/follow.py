@@ -51,7 +51,8 @@ ASKED = re.compile(
     r"\bfollow(?:ing)? (?:me|us)\b|\bcome (?:with|along with) me\b|\bcome along\b|\bwalk with me\b", re.I
 )
 NOT_ASKED = re.compile(
-    r"\b(?:don'?t|do not|stop|quit|no longer|never|not)\s+(?:\w+\s+){0,2}?(?:follow|come|walk)", re.I
+    r"\b(?:don'?t|do not|can'?t|cannot|won'?t|shouldn'?t|stop|quit|no longer|never|not)\s+(?:\w+\s+){0,2}?(?:follow|come|walk)",
+    re.I,
 )
 NOTES = re.compile(r"\[[^\]]*\]")  # the host's notes in a turn ("[Already started: ...]"), not the person's words
 POLITE = re.compile(r"\bwhy (?:don'?t|do not) you\b", re.I)  # "why don't you follow me" is a request

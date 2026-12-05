@@ -540,3 +540,16 @@ class TestStopCounts:
     async def test_the_fake_bridge_reports_people_with_directions(self, fake_robot):
         data = await fake_robot.read_sensors()
         assert data["people"][0]["distance"] and "yaw" in data["people"][0]
+
+
+def test_other_negations_are_not_requests():
+    from src.ai.follow import explicit_request
+
+    for words in (
+        "You can't come along.",
+        "You cannot follow me in there.",
+        "You won't follow me, right?",
+        "You shouldn't follow me.",
+    ):
+        assert not explicit_request("voice", words), words
+    assert explicit_request("voice", "Can you follow me?")

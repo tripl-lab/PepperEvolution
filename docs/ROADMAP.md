@@ -4,7 +4,7 @@ Last updated: October 2026. The design these milestones build towards is in [ARC
 
 ## Where we are
 
-*Updated 2026-10-22, version 0.7.0 plus the fixes from the sessions of 2026-10-20 and 2026-10-22.* The bridge and host were rewritten in September 2026 (0.1), with a reactive layer and voice input (0.2). They have run on the physical Pepper since 2026-09-22 (Milestone 0), in eight robot sessions so far: the office, the open space outside it, an evening with two visitors, and a conversation with a colleague. Each session is recorded and reviewed, and what it shows becomes the next fixes (`docs/HANDOFF.md` has the details per session; the wiki's Test-sessions page has the summary).
+*Updated 2026-12-05, version 0.8.0 (unreleased; on the robot since 2026-11-05) plus the fixes after the sessions of 2026-11-19, 2026-11-26 and 2026-12-04.* The bridge and host were rewritten in September 2026 (0.1), with a reactive layer and voice input (0.2). They have run on the physical Pepper since 2026-09-22 (Milestone 0), in twelve robot sessions so far: the office, the open space outside it, an evening with two visitors, conversations with a colleague and a visitor, and a classroom with a group of students filmed by an external camera (2026-12-04). Each session is recorded and reviewed, and what it shows becomes the next fixes (`docs/HANDOFF.md` has the details per session; the wiki's Test-sessions page has the summary).
 
 What works on the robot today:
 - **Conversation by voice** through Pepper's own microphone. NVIDIA's Nemotron streaming recogniser runs on the host's CPU, and Claude Sonnet 5.5 answers about 2 s after the transcript; it speaks sentence by sentence with gestures and tablet captions.
@@ -30,17 +30,19 @@ What works on the robot today:
   - a bridge watchdog (#15);
   - a first, opt-in initiative loop (Pepper may speak unprompted).
 
-What is not there yet:
-- **What the 2026-10-20 and 2026-10-22 sessions left open:**
-  - side talk: Pepper joins a conversation between two people (#25);
-  - "come to me" with the camera fallback during a drive (#24);
-  - voice direction behind Pepper, and the mind using it (#31);
-  - things seen as people (#32);
-  - then identity across encounters (face, opt-in, #14), which the tester now wants.
-- **Spatial grounding:** "come to me", pointing, looking at a point in a photo, follow me (Milestone 3).
-- **Conversation:** side talk with two people. On the robot (2026-10-22) Pepper joined in, because both people stood out of view and the "alone" rule answered everything (#25). Also barge-in (Milestone 2).
+- **Built in 0.8.0, on the robot since 2026-11-05 to 2026-11-26** (results in `docs/HANDOFF.md`):
+  - beamforming over the four head microphones (#34): in the open space the beamformed head beat a clip-on microphone (13.7 against 10.4 dB of speech above noise);
+  - a second recognition pass over each utterance, and the camera and microphones recorded for review;
+  - voice identification (named 19 of 19 turns, 2026-11-19) and face identification, opt-in (#14);
+  - side talk: a second voice now keeps Pepper out of a conversation between two people, and a conversation partner keeps a visitor answered (#25, fixed after 2026-11-26);
+  - the orchestrator's ledger on every turn (#37), and expect-then-check, first slice (#30).
 
-Off the robot, about 670 tests run in CI (including the real bridge process under a fake NAOqi and the bridge suite under Python 2.7 + Tornado 3.1.1); NAOqi's desktop build runs as a headless virtual Pepper; and recorded sessions can be replayed.
+What is not there yet:
+- **Tracking people and directions in a group** (2026-12-04, #39): the tester's main finding. The microphones were better than Pepper treated them (median error 17°); searches failed through how readings were used, and the camera saw nobody in 66 % of frames with the head pitched up at a seated room. Built 2026-12-05, robot test next: trust tiers for voice direction in clock terms, a search routine, one room model, head pitch for seated rooms, and a sync chirp for external cameras.
+- **Expression:** "dance" gave a 2-3 s gesture. The animation library (#40), errors on the chest and a thinking gesture (#1) are built, robot test next.
+- **Still open from earlier sessions:** come to me during a drive (#24), voice direction behind Pepper (#31), things seen as people (#32: needs labelled frames first), the map on the robot (#36), a cold boot with the watchdog (#35), follow me (#18) and barge-in (#4).
+
+Off the robot, about 1,100 tests run in CI (including the real bridge process under a fake NAOqi and the bridge suite under Python 2.7 + Tornado 3.1.1); NAOqi's desktop build runs as a headless virtual Pepper; and recorded sessions can be replayed.
 
 ## Strategy in one paragraph
 
@@ -83,7 +85,8 @@ Goal: Pepper looks alive while Claude is thinking, without any model call.
 - [x] Backchannels: a short verbal filler after `BACKCHANNEL_AFTER` (2 s) without model text, user turns only.
 - [x] Local intents: stop / emergency stop / quiet / wake up / rest / look at me / look ahead, matched before the turn lock and executed in milliseconds; "stop" cancels the remaining tool calls of a running turn and silences it (`src/ai/intents.py`).
 - [x] Reflexes stay on the bridge: collision protection, sonar guard, halt on emergency stop, microphone mute while speaking.
-- [ ] Chest LED for errors; an idle "thinking" gesture (animation) instead of, or in addition to, the filler.
+- [ ] Chest LED for errors; an idle "thinking" gesture (animation) instead of, or in addition to, the filler (#1): **built 2026-12-05** (`CHEST_ERRORS`, `THINKING_GESTURE`, off by default), robot test next.
+- [ ] The animation library for the mind (#40, `ANIMATION_LIBRARY`, off by default): **built 2026-12-05.** On 2026-12-04 "go ahead and dance" gave a 2-3 s gesture. The mind can now browse the robot's 396 installed animations and Choregraphe's 99 Pepper timelines (dances, animals, moods, dialogue gestures) by category and play one by name; timelines move joints only (never the wheels, sounds or LEDs), only while standing, and long ones only with nobody the camera sees within 1 m. Robot test next.
 - [x] `move_head` pauses awareness and a bridge-side timer resumes it 8 s later, so the model's gaze commands hold (found on the virtual robot: NAOqi only pauses tracking for its own activities).
 - [x] Spoken touch reactions on the robot: one short reply per touch, gestures chosen by the model, a double touch gives one reply.
 - [x] Head reflexes (2026-09-29): turn to a newcomer at once, look out at the room 3 s after the last person leaves; greeting is in Milestone 4.
@@ -109,7 +112,8 @@ Goal: people talk to Pepper instead of typing.
   - Replayed on 37 recorded turns: 3 sentences on average down to 2.3, replies of four or more from about 42 % to about 20 %.
   - On the robot (2026-10-20): 16 % of 70 replies had four or more sentences, and none of 16 in free conversation.
 - [x] Acceptance met: a five-turn spoken conversation with tool use (head turns, photos, gestures, the quiet intent) through Pepper's own microphone, twice.
-- [ ] Beamforming over the four head microphones (#34): built in 0.8.0, not yet on the robot. Pepper's own fans make most of the noise, at 4-7 dB below speech in the open space. Neural denoisers made recognition worse; the beamformer gave 4-8 dB more speech above noise and fewer recognition errors offline (24.9 % to 19.5 %). An external microphone away from the fans is the other route; the host can listen to one (`LOCAL_MICROPHONE`, 0.8.0), muted while Pepper speaks.
+- [ ] Side talk with two people (#25): built in 0.8.0. A second voice unlike the enrolled one keeps Pepper out for 60 s (`SECOND_VOICE`); on 2026-11-26 that also silenced a visitor talking to Pepper, so the conversation partner is answered (fixed the same day: 18 of 22 dropped sentences answered on replay). Open: the signal staying armed for 11 minutes on one voice, and a robot check with two people talking to each other.
+- [x] Beamforming over the four head microphones (#34): built in 0.8.0, on the robot since 2026-11-05 (the beamformed head beat a clip-on microphone in the open space, 13.7 against 10.4 dB). Pepper's own fans make most of the noise, at 4-7 dB below speech in the open space. Neural denoisers made recognition worse; the beamformer gave 4-8 dB more speech above noise and fewer recognition errors offline (24.9 % to 19.5 %). An external microphone away from the fans is the other route; the host can listen to one (`LOCAL_MICROPHONE`, 0.8.0), muted while Pepper speaks.
 - [ ] Barge-in: let a spoken "stop" interrupt while Pepper is speaking. Today the bridge mutes the microphone for the whole reply (sentences follow each other with a 0.4 s tail), so a spoken "stop" only lands between turns; typed, button and hold-to-talk stops work at any time. Needs either echo cancellation on the host (the bridge would have to stream during speech) or keyword spotting on the muted-out audio; not planned before M0 shows how much Pepper hears of itself.
 - [ ] A neural VAD (Silero/TEN through sherpa-onnx) in front of the whisper path if the energy detector proves too crude in the lab.
 
@@ -198,20 +202,25 @@ Goal: Claude can act on what it sees, not just describe it.
 
 - **Pointing and look_at** (#28, #6): built in 0.7.0. `point_at` aims the arm with `ALTracker.pointAt` at a spot in the last photo, the person, or a direction (within 2-6° on the virtual Pepper); `look_at` turns the head to a spot in the last photo. On the robot (2026-10-20) every point the tester checked landed: a jacket, the tester, and two people behind a door frame. "Look at the door" used the door Pepper had seen earlier. The hand now opens when pointing.
 
+- **Finding someone as one routine** (#39, `PERSON_SEARCH`, built 2026-12-05, robot test next): the mind's `find_person` turns the body towards a trusted voice or a clock position the person gave, head straight, looks, then to either side, then sweeps on, up to one circle; it faces the first person seen and never drives. Replayed on 2026-12-04: the first stop found the speaker for 10 of 12 clear readings.
+
 Acceptance: "look at the person on the left", "is the door open?", "go towards the chair", "come to me" and "follow me" work reliably. "Come to me" uses the person's direction in the "Around you" line since 2026-10-01 (turn by that angle, then drive). On the robot (2026-10-08) it got there only after several tries, because the detector keeps losing people. Since 0.6.0 and 0.7.0 three things fill in when the detector has lost someone: remembered positions (#27), the voice's direction (#12), and a camera fallback that finds the person in the frame (#24). On the robot (2026-10-20), in a small office:
 - Voice direction from out of view turned Pepper to the tester once, but it is wrong for a speaker behind Pepper (#31).
 - Both drives were blocked by collision protection at once, so the camera fallback during a drive is still to test in the open space.
 
 ## Milestone 4: world model (continuous perception)
 
-Goal: Pepper knows what is around it between turns, notices when someone arrives or leaves, and can answer "who's here?" without taking a photo. Status 2026-10-20:
+Goal: Pepper knows what is around it between turns, notices when someone arrives or leaves, and can answer "who's here?" without taking a photo. Status 2026-12-05:
 - **Built and verified on the robot:** the "now" part (layer 1 below, plus camera judgements about once a second while someone is in view).
 - **Built in 0.6.0, on the robot since 2026-10-20:** memory (`docs/MEMORY.md`, issue #29). One structure (observations in, views out) holds Pepper's pose and remembered people (#27), voice direction (#12, #24), scene notes (#11) and the `recall` detail tool (#12).
 - **Built in 0.7.0, on the robot since 2026-10-20:** the camera fallback for people the detector has lost (#24), and a first slice of the reflection loop. Initiative (off by default) fired three times and felt natural to the tester; an unanswered question may be followed up 90 s after the last initiative.
 - **Found on the robot:** voice direction is wrong behind Pepper (#31), and a monitor was seen as a person for minutes (#32).
 - **Built in 0.8.0, not yet on the robot (#33):** a steady camera stream that keeps looking while nobody is in view and looks closer when the view changes (`WATCH_ROOM`), and glances towards voices from where nobody is seen (`VOICE_GLANCES`).
 - **Built in 0.8.0, not yet on the robot (#36):** a map made with NAOqi's own exploration, named places on it kept across restarts, "where you are" on every turn, and driving to a named place (`MAP`).
-- **Still open:** expect, then check (#30: what each action should change, compared with what Pepper perceives), more of the reflection loop, and identity (Milestone 5).
+- **Expect, then check (#30), first slice in 0.8.0** (`EXPECTATIONS`, off): fired on the robot on 2026-11-19 (three surprises told to the mind); their records are fixed.
+- **Built 2026-12-05 after the classroom session, robot test next (#39):** voice direction in trust tiers, given to the mind as clock directions; one room model (everyone remembered out of view in the "Around you" line, with clock directions); the head pitched for seated or standing people (`src/world/posture.py`); a sync chirp for lining up an external camera (`SYNC_CHIRP`).
+- **Things seen as people (#32):** measured 2026-12-05, not built. A "still for minutes" rule can't tell a monitor from seated students in what is recorded; a short office session with `RECORD_CAMERA` and the monitor in view comes first.
+- **Still open:** more of the reflection loop, and identity (Milestone 5).
 
 Two layers feeding one host-side world model:
 
@@ -242,7 +251,7 @@ Goal: Pepper remembers who it talked to and what was said.
   - People only with consent, which code checks against what Pepper heard; facts, and session episodes.
   - 90-day expiry; "forget me" at once; `scripts/memory_admin.py`.
   - On the robot (2026-10-20), by voice: remembered with consent, recalled, "forget me" cleared it.
-- **Face or voice identity (#14), opt-in only.** The consent flow has now been used on the robot. On 2026-10-20 the tester asked for face recognition that knows the same person across encounters: Pepper re-greeted them as a newcomer and asked their name again after a short absence. Candidates from a survey of recent models (see `docs/MEMORY.md`):
+- **Voice and face identity (#14): built in 0.8.0, opt-in** (`VOICE_ID`, `FACE_ID`). On the robot on 2026-11-19, voice identity named the tester on 19 of 19 turns in 0.08-0.14 s and faces were read in about 15 ms. In the classroom (2026-12-04) a student's voice behind Pepper was put on the tester 12 of 15 times (open, #39). Earlier notes: the consent flow has now been used on the robot. On 2026-10-20 the tester asked for face recognition that knows the same person across encounters: Pepper re-greeted them as a newcomer and asked their name again after a short absence. Candidates from a survey of recent models (see `docs/MEMORY.md`):
   - InsightFace 2.1 for faces and body appearance (its pretrained models are for non-commercial research);
   - sherpa-onnx speaker embeddings for voices.
   NAOqi's people IDs are session-local.
@@ -250,11 +259,11 @@ Goal: Pepper remembers who it talked to and what was said.
 
 ## Milestone 6: robustness and operations
 
-- Bridge autostart on robot boot: **done**, a NAOqi package with an `autorun` service (`deploy.py --install-autostart`); verified on the robot after a reboot (2026-10-01) and a cold power-on (2026-10-08). Watchdog (#15): built in 0.7.0. `watchdog.sh` starts the bridge and starts it again if it exits or stops answering. On the robot (2026-10-20) a killed bridge was back in 10.6 s, and the host now asks a restarted bridge again for sound localisation. A cold boot with the watchdog is still to check.
+- Bridge autostart on robot boot: **done**, a NAOqi package with an `autorun` service (`deploy.py --install-autostart`); verified on the robot after a reboot (2026-10-01) and a cold power-on (2026-10-08). Watchdog (#15): built in 0.7.0. `watchdog.sh` starts the bridge and starts it again if it exits or stops answering. On the robot (2026-10-20) a killed bridge was back in 10.6 s, and the host now asks a restarted bridge again for sound localisation. A cold boot came up on 2026-10-22, but on 2026-10-27 the bridge did not start (#35). The likely cause, a watchdog PID file from before the reboot taken for a running watchdog, is fixed (2026-12-05); two cold boots in a row are still to check.
 - Latency budget per turn in the log; per-sentence speech timing.
 - **Session recording and review (issue #16): done in 0.5.** Every robot session is recorded and reviewed, because real interactions are the main source of fixes. `SESSION_DIR` gives one folder per run with the host and bridge logs, utterance audio, photos with the measured head angle, `turns.jsonl` (per turn: end of speech, the judgements, the router's action and timing, tools, first word, what Pepper said) and `events.jsonl` (people, greetings, camera events, handshakes). Since 2026-11-10 (#37) also each turn's id, path, engine and what the mind was shown, `outcomes.jsonl` and `session.json` (who was there). `scripts/review_session.py` prints a timed transcript with flags (slow first words, long replies, unanswered speech, failed tools). Records stay local and git-ignored (`CLAUDE.md`, "Session records").
 
-## Orchestrator and a local mind (#37, started 2026-11-10)
+## Milestone 7: orchestrator and a local mind (#37, #38; started 2026-11-10)
 
 Design: [ORCHESTRATOR.md](ORCHESTRATOR.md). The long-term goal is one local machine for everything; while the system is spread over several, every destination is registered and checked against [DATA_FLOWS.md](DATA_FLOWS.md).
 
@@ -262,6 +271,8 @@ Design: [ORCHESTRATOR.md](ORCHESTRATOR.md). The long-term goal is one local mach
 - **1b. Routing as pure functions: built 2026-11-10.** Recomputed on all 21 recorded sessions: 276 of 276 gate verdicts and 275 of 277 paths agree; the other two were recorded before later fixes.
 - **2. Evaluation, then routing that learns.** A held-out set from the ledger, a recurring blind sheet, a promotion bar written before any learner. First candidate: the addressee gate's thresholds.
 - **3. A local mind.** Distil Sonnet's replies and the tester's marks into an open model on Alliance GPUs. Waits for two decisions: Anthropic's terms on training from outputs, and consent wording for Alliance as a destination.
+
+- **One local model for everything (#38):** a single local Qwen4 for the mind, the decisions and images, once official releases fit; checked again in the week of 2026-12-07.
 
 Why Sonnet stays the mind for now (2026-11-10): DeepSeek-V4-Flash on SHARCNET Brine replayed 190 solo turns 4× faster to the first word, but claimed actions without making them in 18 turns (Sonnet 0) and lost the tester's blind marks 7 to 12, with 6 equal.
 

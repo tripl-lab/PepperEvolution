@@ -80,12 +80,21 @@ def run_cmd(client, cmd, check=False):
     return out, err, rc
 
 
+def _kill_if(pid_file, pattern):
+    """Shell: kill the PID in pid_file only if its command line matches pattern."""
+    return (
+        f"pid=$(cat {pid_file} 2>/dev/null); [ -n \"$pid\" ] && tr '\\000' ' ' < /proc/$pid/cmdline 2>/dev/null"
+        f" | grep -q '{pattern}' && kill \"$pid\" 2>/dev/null; true"
+    )
+
+
 def stop_bridge(client):
     print("Stopping bridge (if running)...")
     # first the watchdog, so it does not start the bridge again (watchdog.stop also covers a watchdog mid-restart)
-    run_cmd(client, f"touch {WATCHDOG_STOP}; cat {WATCHDOG_PID} 2>/dev/null | xargs -r kill 2>/dev/null")
+    # Kill a PID from a file only if it is still that program: after a reboot it can be any process (#35)
+    run_cmd(client, f"touch {WATCHDOG_STOP}; " + _kill_if(WATCHDOG_PID, "watchdog\\.sh"), check=False)
     run_cmd(client, f"rm -f {WATCHDOG_PID}")
-    run_cmd(client, f"cat {PID_FILE} 2>/dev/null | xargs -r kill 2>/dev/null; rm -f {PID_FILE}")
+    run_cmd(client, _kill_if(PID_FILE, "pepper_bridge\\.py") + f"; rm -f {PID_FILE}", check=False)
     run_cmd(client, "pkill -f '[p]epper_bridge.py' 2>/dev/null")  # [p] so pkill does not match this shell
     # The bridge rests the robot before it exits, which can take several seconds; starting the new one
     # earlier fails with "Address already in use". Wait, then force it.
@@ -176,6 +185,17 @@ def is_running(client):
     return bool(out.strip())
 
 
+def watchdog_running(client):
+    """A live process running watchdog.sh, not just a PID file: after a reboot the old PID can be another process
+    (#35: --status said "running" when nothing was)."""
+    cmd = (
+        f'pid=$(cat {WATCHDOG_PID} 2>/dev/null); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null'
+        " && tr '\\000' ' ' < /proc/$pid/cmdline | grep -q 'watchdog\\.sh'"
+    )
+    _, _, rc = run_cmd(client, cmd, check=False)
+    return rc == 0
+
+
 def tail_log(client, lines):
     out, _, _ = run_cmd(client, f"tail -n {int(lines)} {REMOTE_LOG} 2>/dev/null")
     return out
@@ -239,8 +259,7 @@ def deploy(args):
         if args.status:
             running = is_running(client)
             print(f"Bridge process: {'running' if running else 'not running'}")
-            _, _, rc = run_cmd(client, f"kill -0 $(cat {WATCHDOG_PID} 2>/dev/null) 2>/dev/null", check=False)
-            print(f"Watchdog: {'running' if rc == 0 else 'not running'}")
+            print(f"Watchdog: {'running' if watchdog_running(client) else 'not running'}")
             restarts, _, _ = run_cmd(client, f"tail -n 3 {WATCHDOG_LOG} 2>/dev/null", check=False)
             if restarts:
                 print("Watchdog log (latest):\n  " + restarts.replace("\n", "\n  "))

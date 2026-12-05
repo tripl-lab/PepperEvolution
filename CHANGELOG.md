@@ -10,6 +10,11 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **Autostart after a cold boot (#35).** The likely cause of the bridge not starting on 2026-10-27: `watchdog.pid`
+  survives a reboot, and the watchdog took any live process with that PID for itself and exited at once.
+  `deploy.py --status` made the same mistake. Both now count only a live process that is running `watchdog.sh`.
+  `deploy.py --stop` killed whatever process the PID files named; it now kills only the watchdog or the bridge.
+  Tested with a stale PID file naming another live process. Not yet confirmed by a cold boot on the robot.
 - **The animation library for the mind (#40, `ANIMATION_LIBRARY`, off by default).** On 2026-12-04 "go ahead and
   dance" produced a 2-3 s gesture.
   - `src/ai/animations.py` reads Choregraphe's 99 Pepper timelines (3 dances, 3 animals, 2 music, 2 sports, 3 fun,

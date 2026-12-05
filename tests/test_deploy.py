@@ -343,3 +343,51 @@ class TestAutostart:
         rc = deploy.deploy(make_args(deploy, health_server.server_address[1], status=True))
         out = capsys.readouterr().out
         assert "not running" in out and rc == 1
+
+
+class TestStalePidFiles:
+    """#35: after a cold boot the bridge did not start, and --status said the watchdog was running. A watchdog.pid
+    from before the reboot named a process that was now something else."""
+
+    def _run_watchdog(self, tmp_path, pid_in_file):
+        import shutil
+        import subprocess
+
+        shutil.copy(DEPLOY_PATH.parent / "watchdog.sh", tmp_path / "watchdog.sh")
+        (tmp_path / "launch.sh").write_text("echo started >> launched.txt; touch watchdog.stop\n")
+        (tmp_path / "watchdog.pid").write_text(f"{pid_in_file}\n")
+        return subprocess.run(
+            ["/bin/sh", str(tmp_path / "watchdog.sh")], cwd=tmp_path, capture_output=True, text=True, timeout=20
+        )
+
+    def test_a_stale_pid_of_another_process_does_not_stop_it_starting(self, tmp_path):
+        import subprocess
+
+        other = subprocess.Popen(["sleep", "30"])  # alive, but not a watchdog
+        try:
+            result = self._run_watchdog(tmp_path, other.pid)
+        finally:
+            other.kill()
+        assert "already running" not in result.stdout
+        assert (tmp_path / "launched.txt").read_text().strip() == "started"
+
+    def test_a_running_watchdog_is_still_respected(self, tmp_path):
+        import subprocess
+
+        (tmp_path / "x").mkdir()
+        fake = tmp_path / "x" / "watchdog.sh"
+        fake.write_text("sleep 30\n")
+        other = subprocess.Popen(["/bin/sh", str(fake)])
+        try:
+            result = self._run_watchdog(tmp_path, other.pid)
+        finally:
+            other.kill()
+        assert "already running" in result.stdout and not (tmp_path / "launched.txt").exists()
+
+    def test_status_and_stop_check_the_process_not_the_file(self, deploy):
+        assert "/proc/$pid/cmdline" in deploy._kill_if(deploy.WATCHDOG_PID, "watchdog")
+        client = FakeSSHClient()
+        deploy.watchdog_running(client)
+        deploy.stop_bridge(client)
+        joined = "\n".join(client.commands)
+        assert "xargs -r kill" not in joined and joined.count("/proc/$pid/cmdline") >= 3

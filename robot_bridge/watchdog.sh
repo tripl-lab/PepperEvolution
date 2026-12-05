@@ -17,7 +17,15 @@ WATCHDOG_FAILURES=3
 [ -f "$DIR/bridge.env" ] && . "$DIR/bridge.env"
 STOP="$DIR/watchdog.stop"
 
-if [ -f watchdog.pid ] && kill -0 "$(cat watchdog.pid)" 2>/dev/null; then
+# A watchdog.pid left over from before a reboot can name a process that is now something else: after the cold boot
+# on 2026-10-27 that made the watchdog exit at once, so nothing started the bridge (#35). Only a live process that
+# is running watchdog.sh counts.
+watchdog_alive() {
+    pid=$(cat watchdog.pid 2>/dev/null)
+    [ -n "$pid" ] && [ "$pid" != "$$" ] && kill -0 "$pid" 2>/dev/null \
+        && tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'watchdog\.sh'
+}
+if watchdog_alive; then
     echo "watchdog already running"
     exit 0
 fi

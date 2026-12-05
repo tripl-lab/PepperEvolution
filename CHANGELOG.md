@@ -20,7 +20,8 @@ default.
   - The bridge plays a timeline through `ALMotion.angleInterpolation` (`POST /motion/timeline`): joints only, never
     the wheels. Only each box's own timeline is played, so the "Move To" boxes in Saxophone, Football and Tai Chi
     Chuan, and all sounds and LEDs, are left out. At most 60 s; `/stop` ends it.
-  - Long timelines (over 5 s) are refused unless Pepper is standing and nobody is within 1 m.
+  - Long timelines (over 5 s) are refused when Pepper is known not to be standing, or when someone the camera sees is
+    within 1 m (it sees only ahead; the mind asks people to give room).
   - On the virtual Pepper: Disco ran 16.7 s, Elephant 7.3 s, and "stop" ended Tai Chi Chuan at once.
   - At every start the installed animations and the other installed behaviours (for dance apps outside
     `animations/`) are saved with the session (`installed_behaviors.json`) and as the latest list in

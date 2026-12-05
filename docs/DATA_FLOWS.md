@@ -21,6 +21,8 @@ The code enforces this table: `src/orchestra/engines.py` lists each destination 
 | **GitHub** (public repo, wiki), **Basecamp** | Code, docs, aggregate results only. Never transcripts, recordings, images or names of visitors | Yes | 2026-09 | Design |
 | **Hugging Face** | Nothing goes up: model downloads only | n/a | 2026-11 | n/a |
 
+**2026-12-05 (#39, #40), no new destination.** The room model and sitting/standing add to the "Around you" line the mind already gets: up to four people remembered out of view, as clock directions, named only if their face was recognised. The list of the robot's installed behaviours stays on the desktop (`installed_behaviors.json` in the session folder and `results/robot/`). Choregraphe's timelines are read from its local install and sent only to Pepper. The sync chirp is a sound, and its host time goes in `events.jsonl`. A 360 camera on the robot, if one is used, would be covered by the external-camera row.
+
 ## Tests in progress
 
 - **DeepSeek on Brine as the mind (from 2026-11-10).** `scripts/compare_minds.py` replays turns from sessions marked `solo` (it refuses any other) to Sonnet and DeepSeek on identical context; results in the git-ignored `results/system-one/minds/`. The live host still uses Sonnet. To run the host on DeepSeek: `AI_MODEL=DeepSeek-V4-Flash-0731`, `OLLAMA_URL=https://brine.sharcnet.ca`, `AI_API_KEY_FILE=~/.config/brine/key`. Then every answered turn's words would go to Brine instead of Anthropic, and so would photos and names, which Brine is not cleared for: the host refuses to start with it as the mind until that is decided and the registry changed.

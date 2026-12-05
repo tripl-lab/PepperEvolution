@@ -80,6 +80,9 @@ def _photo_direction(yaw: Optional[float]) -> str:
 POINT_REACH = 100.0  # degrees either side: further back an arm cannot point (the bridge clamps there too)
 
 
+STANDING = ("Stand", "StandInit", "StandZero")  # NAOqi posture families for standing
+
+
 class ToolExecutor:
     """Validates and executes tool calls against the robot."""
 
@@ -154,26 +157,29 @@ class ToolExecutor:
             notes.append(f"That photo is {int(age)} s old; things may have moved since.")
         return yaw, pitch, notes
 
-    REACH = 1.0  # metres: a long showpiece needs nobody closer than this (docs/SAFETY.md)
+    REACH = 1.0  # metres: a long showpiece needs nobody the camera sees closer than this (docs/SAFETY.md)
 
     async def _play_from_library(self, requested: str) -> ToolOutcome:
         """#40: an installed animation, or a Choregraphe timeline played by the bridge (joints only)."""
         found, error = self.library.find(requested)
-        if error:
-            return ToolOutcome.failure(error)
+        if error:  # a gesture name from the fixed list, or a close spelling of an installed one
+            anim_name, fallback_error = self._resolve_animation(requested.strip())
+            if fallback_error:
+                return ToolOutcome.failure(error)
+            found = anim_name
         if isinstance(found, str):
             await self.robot.play_animation(found)
             return ToolOutcome(True, {"animation": found, "meaning": KNOWN_ANIMATIONS.get(found)})
         timeline = found
         if self.library.needs_room(timeline):
-            posture = getattr(self.robot.get_state(), "posture", None) if hasattr(self.robot, "get_state") else None
-            if posture and str(posture) not in ("Stand", "StandInit", "StandZero", "Standing"):
+            posture = str(getattr(getattr(self.robot, "state", None), "posture", None) or "unknown")
+            if posture not in STANDING and posture != "unknown":  # refreshed from /status; unknown is not refused
                 return ToolOutcome.failure(f"{timeline.name} needs you standing (you are in {posture}); stand first.")
             close = self._closest_person()
             if close is not None and close < self.REACH:
                 return ToolOutcome.failure(
                     f"{timeline.name} sweeps your arms widely and someone is {close:.1f} m away: ask them to step "
-                    "back to at least a metre first."
+                    "back to at least a metre first. Your camera only sees ahead of you: ask about the sides too."
                 )
         result = await self.robot.play_timeline(timeline.names, timeline.times, timeline.angles)
         data: Dict[str, Any] = {"animation": timeline.key, "seconds": timeline.seconds}

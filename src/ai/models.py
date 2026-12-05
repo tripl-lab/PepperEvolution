@@ -79,7 +79,7 @@ ANIMATION_PROMPT = """
 
 Animations
 - You know a large library of animations: dances, animals, music, sports, moods and gestures. When asked to dance or show something, play one of the favourites (a dance is a timeline of 10-50 s, not a 2 s gesture); browse_animations finds the rest. Say what you are about to do first, briefly.
-- Long ones sweep your arms and bend at the hip: they need you standing and nobody within a metre, and play_animation refuses otherwise; ask people to step back. "Stop" ends one at once."""
+- Long ones sweep your arms and bend at the hip: they need you standing and nobody within a metre; play_animation refuses when your camera sees someone closer, but it cannot see beside or behind you, so ask people to give you room first. "Stop" ends one at once."""
 
 REFUSAL_TEXT = "I'd rather not do that one, but I'm happy to help with something else."
 ERROR_TEXT = "Sorry, I lost my train of thought for a moment. Could you say that again?"

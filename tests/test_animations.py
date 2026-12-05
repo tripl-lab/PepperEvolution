@@ -124,7 +124,8 @@ class TestTool:
         robot = MagicMock()
         robot.play_timeline = AsyncMock(return_value={"completed": True})
         robot.play_animation = AsyncMock(return_value={})
-        robot.get_state = MagicMock(return_value=MagicMock(posture="Stand"))
+        robot.animations = []
+        robot.state = MagicMock(posture="Stand")
         ex = ToolExecutor(robot, world=WorldModel())
         ex.library = AnimationLibrary(["animations/Stand/Gestures/Hey_1"], load_timelines(library_root))
         return ex
@@ -145,9 +146,20 @@ class TestTool:
         assert (await executor.execute("play_animation", {"name": "SlowBowWithArms_01"})).ok  # short: fine
 
     async def test_a_long_one_needs_standing(self, executor):
-        executor.robot.get_state = MagicMock(return_value=MagicMock(posture="Crouch"))
+        executor.robot.state.posture = "Crouch"
         outcome = await executor.execute("play_animation", {"name": "Disco"})
         assert not outcome.ok and "standing" in outcome.data["error"]
+
+    async def test_unknown_posture_is_not_refused(self, executor):
+        executor.robot.state.posture = "unknown"
+        assert (await executor.execute("play_animation", {"name": "Disco"})).ok
+
+    async def test_every_advertised_gesture_still_plays(self, executor):
+        from src.ai.tools import KNOWN_ANIMATIONS
+
+        for name in KNOWN_ANIMATIONS:  # the library's installed list is short here; the fixed list still resolves
+            outcome = await executor.execute("play_animation", {"name": name})
+            assert outcome.ok, name
 
     async def test_stopped_early(self, executor):
         executor.robot.play_timeline = AsyncMock(return_value={"completed": False})

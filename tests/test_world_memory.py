@@ -375,3 +375,42 @@ class TestRoughVoiceDirection(TestVoiceDirection):
         assert "probably came from your 3 o'clock" in seen["state"] and "(turn -90 to face it)" in seen["state"]
         assert "only drive towards them once you see them" in seen["state"]
         assert "you heard someone" not in world.summary()  # not placed: LIKELY is not enough for a heard-only person
+
+
+class TestRoomModel:
+    """#39: everyone out of view stays placed, as clock directions that stay true through turns."""
+
+    def test_others_out_of_view_are_listed_while_someone_is_in_view(self):
+        from src.world.model import WorldModel
+
+        clock = [1000.0]
+        world = WorldModel(clock=lambda: clock[0])
+        world.handle_people(1, [{"id": 1, "distance": 2.0, "yaw": 90.0}])  # someone at 9 o'clock
+        clock[0] += 6.0
+        world.handle_people(1, [{"id": 2, "distance": 1.5, "yaw": 0.0}])  # they drop out; someone ahead
+        clock[0] += 6.0
+        world.handle_people(1, [{"id": 2, "distance": 1.5, "yaw": 0.0}])
+        text = world.summary()
+        assert "Out of view: you last saw someone" in text and "at your 9 o'clock" in text and "turn 90" in text
+
+    def test_turning_keeps_them_placed(self):
+        from src.world.model import WorldModel
+
+        clock = [1000.0]
+        world = WorldModel(clock=lambda: clock[0])
+        world.handle_people(1, [{"id": 1, "distance": 2.0, "yaw": 90.0}])
+        clock[0] += 6.0
+        world.handle_people(0, [])
+        world.note("motion", "turn", angle=90.0, completed=True)  # Pepper turned to its left by 90
+        clock[0] += 1.0
+        assert "straight ahead of your body (12 o'clock)" in world.remembered_line()
+
+    def test_no_directions_after_an_unexpected_move(self):
+        from src.world.frames import Pose
+        from src.world.model import WorldModel
+
+        world = WorldModel()
+        world.handle_people(1, [{"id": 1, "distance": 2.0, "yaw": 90.0}])
+        world.handle_people(0, [])
+        world.pose = Pose(uncertain=True)
+        assert world.out_of_view() == []

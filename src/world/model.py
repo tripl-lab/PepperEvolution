@@ -17,7 +17,7 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Tuple
 from loguru import logger
 
 from .expectations import ExpectationWatch, Target, Verdict, plan_closer, plan_face
-from .frames import Pose, pose_from, wrap, wrap_deg
+from .frames import Pose, clock_hour, pose_from, wrap, wrap_deg
 from .observations import CAMERA, EXPECT, IDENTITY, MAP, MOTION, PEOPLE, POSE, SCENE, SOUND, Observation
 from .posture import face_height, look_pitch, posture
 from .timeline import Timeline
@@ -28,6 +28,7 @@ SEEN_WORDS = {"waving": "someone waving at you", "showing": "someone holding som
 RECENT_CHANGE_SECONDS = 60.0  # arrivals and departures this recent are mentioned
 REMEMBERED_IN_SUMMARY = 120.0  # someone out of view is placed in the "Around you" line this long (tracks.py)
 REMEMBERED_MAY_HAVE_MOVED = 30.0  # after this, the line says they may have moved
+MAX_OUT_OF_VIEW = 4  # people out of view in the "Around you" line
 SOUND_MIN_CONFIDENCE = 0.3  # located sounds below this are ignored (to tune on the robot)
 SCENE_FRESH = 90.0  # a scene note is part of the "Around you" line this long
 SOUNDS_KEPT = 200  # about the last minute of located sounds
@@ -109,7 +110,10 @@ def _direction(yaw: Optional[float]) -> Optional[str]:
     degrees = int(round(abs(yaw) / 5.0) * 5)
     side = "left" if yaw > 0 else "right"
     turn = degrees if yaw > 0 else -degrees
-    return f"about {degrees}° to your {side} of where your body points now (turn {turn} to face them)"
+    return (
+        f"at your {clock_hour(yaw)} o'clock, about {degrees}° to your {side} of where your body points now "
+        f"(turn {turn} to face them)"
+    )
 
 
 def _duration(seconds: Optional[int]) -> Optional[str]:
@@ -493,33 +497,46 @@ class WorldModel:
 
     def remembered_line(self) -> str:
         """Where the most recently seen person was, if they are out of view now (#27); empty otherwise."""
+        lines = self.out_of_view()
+        return lines[0] if lines else ""
+
+    def out_of_view(self, limit: int = MAX_OUT_OF_VIEW) -> List[str]:
+        """The room model for the mind (#39): everyone remembered out of view, most recent first, each as a clock
+        direction from where the body points now. Positions are kept in the odometry frame, so these stay true
+        through Pepper's turns; after an unexpected move (``pose.uncertain``) nobody is placed. A name only where
+        the face was recognised on that person: a voice alone put a student's name on the tester on 2026-12-04."""
         if self.pose.uncertain:
-            return ""
+            return []
         now = self._clock()
+        out: List[str] = []
         for track in self.tracker.remembered(now):
-            if now - track.last_seen > REMEMBERED_IN_SUMMARY:
+            if now - track.last_seen > REMEMBERED_IN_SUMMARY or len(out) >= limit:
                 break
             bearing = track.bearing(self.pose)
             if bearing is None:
                 continue
             degrees = int(round(abs(bearing) / 5.0) * 5)
             if degrees < 10:
-                where = "straight ahead of your body"
+                where = "straight ahead of your body (12 o'clock)"
             else:
                 side = "left" if bearing > 0 else "right"
                 turn = degrees if bearing > 0 else -degrees
                 where = (
-                    f"about {degrees}° to your {side} of where your body points now "
-                    f"(turn {turn} to face where they were)"
+                    f"at your {clock_hour(bearing)} o'clock, about {degrees}° to your {side} of where your body points "
+                    f"now (turn {turn} to face where they were)"
                 )
             distance = track.distance_from(self.pose)
             away = f"about {distance:.1f} m away and " if distance is not None else ""
             age = now - track.last_seen
             # people move: on 2026-10-08 someone said they were going to sit down, and was 136° from where they stood
             moved = "; they may have moved since" if age > REMEMBERED_MAY_HAVE_MOVED else ""
-            verb = "heard someone" if track.heard_only else "last saw someone"
-            return f"you {verb} {_ago(age)}, {away}{where}{moved}"
-        return ""
+            who = "someone"
+            known = self.known.get(track.person_id) if track.person_id is not None else None
+            if known is not None and not track.heard_only and known.seen_at is not None:
+                who = known.name
+            verb = f"heard {who}" if track.heard_only else f"last saw {who}"
+            out.append(f"you {verb} {_ago(age)}, {away}{where}{moved}")
+        return out
 
     def recall(self) -> Dict[str, Any]:
         """Working memory for the mind's recall tool (``views.recall``)."""
@@ -660,7 +677,7 @@ class WorldModel:
         recent = [(t, kind) for t, kind in self.changes if now - t <= RECENT_CHANGE_SECONDS]
         if self.count == 0:
             text = "Around you: nobody in view"
-            remembered = self.remembered_line()
+            remembered = "; ".join(self.out_of_view())
             if remembered:
                 text += f"; {remembered}"
                 recent = []  # the line already says when
@@ -676,6 +693,9 @@ class WorldModel:
             if extra > 0 and self.people:
                 text += f"; and {extra} more"
             text += "."
+            elsewhere = self.out_of_view()
+            if elsewhere:  # in a group, the others out of view stay placed (#39)
+                text += f" Out of view: {'; '.join(elsewhere)}."
         if recent:
             t, kind = recent[-1]
             text += f" Someone {kind} {_ago(now - t)}."

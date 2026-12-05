@@ -10,6 +10,16 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **One room model for the mind (#39).** The "Around you" line now lists everyone remembered out of view (up to
+  four, from the last two minutes), also while someone is in view, each as a clock direction from where the body
+  points now, with the turn to face them, distance and age. Before, only the most recent person was given, and only
+  when nobody was in view.
+  - The positions are the tracks Pepper already kept in the odometry frame, so they stay true through turns. After
+    an unexpected move nobody is placed.
+  - A name appears only on a track whose face was recognised: on 2026-12-04 a voice alone put a student's name on
+    the tester.
+  - The prompt tells the mind to use this line and never to work positions out from the turns it remembers making.
+  - People in view are also given as clock directions.
 - **Sitting or standing, and the head pitch to suit (#39, `src/world/posture.py`).** On 2026-12-04, at tables of
   seated students, the resting pitch (18° up) mostly showed the ceiling lights.
   - Each person's face height now follows from NAOqi's distance and facing pitch. Over eight recorded sessions the

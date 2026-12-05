@@ -66,6 +66,8 @@ HALTED_TEXT = "Emergency stop pressed. I'm resting until someone wakes me up."
 ABORTED_TEXT = "Okay, stopping."
 FILLERS = ["Hmm.", "Let me think.", "One moment.", "Let me see."]
 # Eye colours that show what Pepper is doing; "idle" restores whatever colour was chosen last.
+THINKING_MODES = ("off", "also", "instead")  # THINKING_GESTURE: with the spoken filler, or instead of it (#1)
+THINKING_ANIMATION = "animations/Stand/Gestures/Thinking_1"
 LED_STATES = {"listening": "blue", "thinking": "purple", "speaking": "white", "idle": None}
 TRUNCATED_TOOL_TEXT = (
     "Not executed: your reply was cut off by the output token limit before this tool call was complete. "
@@ -130,6 +132,8 @@ class AIManager:
         image_history: int = 2,
         led_signals: bool = True,
         backchannel_after: float = 2.0,
+        chest_errors: bool = False,
+        thinking_gesture: str = "off",
         world: Optional[Any] = None,
         greet_newcomers: bool = True,
         greet_cooldown: float = 90.0,
@@ -197,6 +201,11 @@ class AIManager:
         self.intents = IntentExecutor(robot)
         self.led_signals = led_signals  # eye colour shows listening / thinking / speaking
         self.backchannel_after = backchannel_after  # seconds of silence before a filler ("Hmm.") is spoken
+        self.chest_errors = chest_errors  # #1: the chest LED turns red after a failed turn, off after a good one
+        self._chest_red = False
+        self._thought_with_hands = False
+        self._turn_failed = False
+        self.thinking_gesture = thinking_gesture if thinking_gesture in THINKING_MODES else "off"  # #1
         self._led_ok = True
         self._hush = False  # "be quiet": suppress the rest of the current turn's speech
         self._abort = False  # "stop": cancel the current turn's remaining tool calls
@@ -1066,9 +1075,12 @@ class AIManager:
         phantom_retries = 0
 
         async def say(text: str):
+            if text in (ERROR_TEXT, MAX_ROUNDS_TEXT):
+                self._turn_failed = True
             text_parts.append(text)
             await speaker.on_text(text + " ")
 
+        self._turn_failed = False
         try:
             for rounds in range(1, self.MAX_TOOL_ROUNDS + 1):
                 if self._abort:
@@ -1233,11 +1245,15 @@ class AIManager:
                 self.logger.warning("Hit max tool-call rounds")
                 await say(MAX_ROUNDS_TEXT)
                 self.conversation_history.append({"role": "assistant", "content": MAX_ROUNDS_TEXT})
+        except Exception:
+            self._turn_failed = True  # the mind's call failed (network, API): shown on the chest, then raised
+            raise
         finally:
             if backchannel is not None:
                 backchannel.cancel()
             spoken = await speaker.finish()
             await self._signal("idle")
+            await self._show_turn_on_chest(self._turn_failed)
 
         self._prune_images()
         text = strip_animation_tags("\n".join(p for p in text_parts if p))
@@ -1360,7 +1376,36 @@ class AIManager:
         except asyncio.CancelledError:
             return
         if speaker.first_text_at is None and not self._hush and not self.robot.halted:
-            await speaker.say_filler(random.choice(FILLERS))
+            if self.thinking_gesture in ("also", "instead") and not self.robot.direct_commands_running:
+                self._think_with_hands()
+            if self.thinking_gesture != "instead":
+                await speaker.say_filler(random.choice(FILLERS))
+
+    def _think_with_hands(self):
+        """#1: a thinking gesture while the mind is slow, as well as or instead of a spoken filler. Not awaited: the
+        reply starts over it, and the arms go back down after the turn (``_after_turn``, as for any gesture)."""
+
+        async def run():
+            try:
+                await self.robot.play_animation(THINKING_ANIMATION)
+            except Exception as exc:  # noqa: BLE001 - a missed gesture is not worth an error
+                self.logger.debug(f"Thinking gesture failed: {exc}")
+
+        self._thought_with_hands = True
+        task = asyncio.create_task(run(), name="thinking-gesture")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _show_turn_on_chest(self, failed: bool):
+        """#1: red on the chest after a turn that failed (the mind's call failed, or Pepper said it lost its train
+        of thought), so the operator sees it without the logs; off again after the next turn that worked."""
+        if not self.chest_errors or self.robot.halted or failed == self._chest_red:
+            return
+        try:
+            await self.robot.set_chest_color("red" if failed else "off")
+            self._chest_red = failed
+        except Exception as exc:  # noqa: BLE001
+            self.logger.debug(f"Chest LED failed: {exc}")
 
     async def _signal(self, state: str):
         """Show what Pepper is doing with its eye colour (best effort; off after the first failure)."""
@@ -1505,7 +1550,8 @@ class AIManager:
         """
         spoken = " ".join(result.get("spoken") or [])
         tools = [tc.get("name") for tc in result.get("tool_calls") or []]
-        gestured = "^start(" in spoken or "^run(" in spoken or "play_animation" in tools
+        gestured = "^start(" in spoken or "^run(" in spoken or "play_animation" in tools or self._thought_with_hands
+        self._thought_with_hands = False
         routed = (rec or {}).get("router") or {}
         # a head move the router started counts too: the model is told not to repeat it
         moved_head = bool({"move_head", "look_at", "point_at"} & set(tools)) or (

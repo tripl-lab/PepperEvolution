@@ -10,6 +10,12 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **Errors on the chest, and a thinking gesture (#1, both off by default).**
+  - `CHEST_ERRORS`: the chest LED turns red after a turn that failed and off after the next turn that worked. A turn
+    fails when the mind's call fails, or when Pepper says it lost its train of thought or got carried away.
+  - `THINKING_GESTURE=also|instead`: when the mind is slow (`BACKCHANNEL_AFTER`), Pepper plays the Thinking_1
+    gesture, either with the spoken filler or in place of it. The arms go back down after the turn, as for any
+    gesture.
 - **Autostart after a cold boot (#35).** The likely cause of the bridge not starting on 2026-10-27: `watchdog.pid`
   survives a reboot, and the watchdog took any live process with that PID for itself and exited at once.
   `deploy.py --status` made the same mistake. Both now count only a live process that is running `watchdog.sh`.

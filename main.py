@@ -112,6 +112,8 @@ class Settings:
     log_level: str
     log_file: str
     led_state_signals: bool
+    chest_errors: bool
+    thinking_gesture: str
     backchannel_after: float
     awareness_on_connect: Optional[bool]
     stt_backend: str
@@ -197,6 +199,8 @@ class Settings:
             log_level=os.getenv("LOG_LEVEL", "INFO"),
             log_file=os.getenv("LOG_FILE", "pepper_evolution.log"),
             led_state_signals=env_bool("LED_STATE_SIGNALS", True),
+            chest_errors=env_bool("CHEST_ERRORS", False),
+            thinking_gesture=(os.getenv("THINKING_GESTURE") or "off").strip().lower(),
             backchannel_after=float(os.getenv("BACKCHANNEL_AFTER") or "2.0"),
             awareness_on_connect=None if awareness in ("", "keep", "none") else awareness in ("1", "true", "yes", "on"),
             stt_backend=(os.getenv("STT_BACKEND", "none").strip().lower() or "none"),
@@ -366,6 +370,8 @@ class PepperEvolution:
             router_threshold=s.router_threshold,
             led_signals=s.led_state_signals,
             backchannel_after=s.backchannel_after,
+            chest_errors=s.chest_errors,
+            thinking_gesture=s.thinking_gesture,
             world=self.world,
             memory=self.memory,
         )

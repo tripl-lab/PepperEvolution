@@ -209,7 +209,7 @@ class TestLookBack:
         manager = await self.manager(mock_robot, mock_ai_provider, monkeypatch)
         await manager.process_user_input("Look to your left and tell me what's there.")
         await asyncio.sleep(0.01)
-        mock_robot.connection.bridge.move_head.assert_awaited_with(0.0, -18.0, 0.3, wait=False)
+        mock_robot.connection.bridge.move_head.assert_awaited_with(0.0, -12.0, 0.3, wait=False)
 
     async def test_stays_put_after_a_stop(self, mock_robot, mock_ai_provider, monkeypatch):
         manager = await self.manager(mock_robot, mock_ai_provider, monkeypatch)

@@ -183,7 +183,7 @@ class TestOnTheRobotFixes:
         manager = AIManager(mock_robot, mock_ai_provider, speak_responses=True, tablet_subtitles=False)
         result = await manager.process_user_input("Look at me", source="voice")
         assert result["intent"] == "look_at_me" and result["spoken"] == ["Looking at you."]
-        mock_robot.connection.bridge.move_head.assert_awaited_with(0.0, -18.0, 0.3, wait=False)
+        mock_robot.connection.bridge.move_head.assert_awaited_with(0.0, -12.0, 0.3, wait=False)
 
     async def test_a_misheard_follow_up_is_answered_in_a_conversation(self, mock_robot, mock_ai_provider):
         def handler(request):

@@ -19,6 +19,7 @@ from loguru import logger
 from .expectations import ExpectationWatch, Target, Verdict, plan_closer, plan_face
 from .frames import Pose, pose_from, wrap, wrap_deg
 from .observations import CAMERA, EXPECT, IDENTITY, MAP, MOTION, PEOPLE, POSE, SCENE, SOUND, Observation
+from .posture import face_height, look_pitch, posture
 from .timeline import Timeline
 from .tracks import Tracker
 
@@ -155,6 +156,7 @@ class WorldModel:
         # the latest voice reading (#39): {"heading" (absolute, radians), "tier", "at"}, for a search that may start
         # after the body has turned
         self.last_voice: Optional[Dict[str, Any]] = None
+        self.face_heights: Deque[Tuple[float, float]] = deque(maxlen=200)  # (time, metres), for the head pitch
         self.scene: Optional[Tuple[float, Dict[str, Any]]] = None  # the latest scene note (#11): (time, data)
         self.known: Dict[int, KnownPerson] = {}  # enrolled people recognised lately, by person id
         self.most_people = 0  # the most people in view at once since start-up (session episode)
@@ -575,6 +577,10 @@ class WorldModel:
         self.count = count
         self.people = [Person.from_dict(p) for p in people]
         self.updated_at = now
+        for person in self.people:
+            height = face_height(person.distance, person.pitch)
+            if height is not None:
+                self.face_heights.append((now, height))
         if count >= 2:
             if self._crowd_now is None:
                 self._crowd_now = [now, count]
@@ -611,6 +617,14 @@ class WorldModel:
         self.changes.append((now, "arrived"))
         self.timeline.add("arrived", now, count=count, after_empty_for=None if math.isinf(empty_for) else empty_for)
         return Arrival(count=count, nearest=self.people[0] if self.people else None, empty_for=empty_for)
+
+    HEIGHTS_FOR = 300.0  # seconds: the people of the last few minutes decide the head pitch
+
+    def look_pitch(self) -> float:
+        """The head pitch (degrees, down positive) for looking at the people around: their recent face heights
+        (sitting or standing, ``posture.look_pitch``), or a default that sees both."""
+        now = self._clock()
+        return look_pitch([h for at, h in self.face_heights if now - at <= self.HEIGHTS_FOR])
 
     def most_in_view(self, within: float) -> int:
         """The most people in view at once over the last ``within`` seconds (0 before the first report), counting a
@@ -701,6 +715,9 @@ class WorldModel:
         direction = _direction(person.yaw)
         if direction:
             words.append(direction)
+        sits = posture(person.distance, person.pitch)
+        if sits:
+            words.append(sits)
         if person.looking is True:
             words.append("looking at you")
         elif person.looking is False:

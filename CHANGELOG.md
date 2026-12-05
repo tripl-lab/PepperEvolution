@@ -10,6 +10,15 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **Sitting or standing, and the head pitch to suit (#39, `src/world/posture.py`).** On 2026-12-04, at tables of
+  seated students, the resting pitch (18° up) mostly showed the ceiling lights.
+  - Each person's face height now follows from NAOqi's distance and facing pitch. Over eight recorded sessions the
+    heights fell into two groups, about 1.05-1.25 m and 1.5-1.7 m, so a face below 1.4 m counts as sitting. The
+    "Around you" line says "sitting" or "standing".
+  - The head's resting and searching pitch now comes from the face heights of the last five minutes, aimed at faces
+    2 m away and kept between 20° up and level. On 2026-12-04 that would have been about 2° up instead of 18°.
+  - Until three faces have been measured, the default is 12° up, which sees standing people from about 1 m and
+    seated ones across the room.
 - **Finding people as one routine (#39, `PERSON_SEARCH`, off by default).** The mind's `find_person` tool
   (`src/ai/search.py`) replaces improvised turning and looking:
   - The body turns towards the voice (clear or likely direction) or a clock position the person gave, with the head

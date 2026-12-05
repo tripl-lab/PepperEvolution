@@ -175,7 +175,7 @@ class TestLookingBackAtTheRoom:
         r = await room(mock_robot, mock_ai_provider, snapshot=1)
         await r.people()
         await asyncio.sleep(0.05)
-        mock_robot.connection.bridge.move_head.assert_awaited_once_with(0.0, -18.0, 0.15, wait=False)
+        mock_robot.connection.bridge.move_head.assert_awaited_once_with(0.0, -12.0, 0.15, wait=False)
 
     async def test_face_tracking_off_for_an_empty_room_and_back_on_for_a_person(
         self, mock_robot, mock_ai_provider, monkeypatch

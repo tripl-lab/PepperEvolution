@@ -11,7 +11,7 @@ import random
 import time
 from datetime import datetime
 from collections import deque
-from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Sequence, Set
+from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple
 
 from loguru import logger
 
@@ -104,7 +104,8 @@ class AIManager:
     TURN_TO_ARRIVAL_DISTANCE = 3.0  # metres; Pepper turns its head towards newcomers this close
     TURN_TO_ARRIVAL_SPEED = 0.3  # fraction of maximum head speed
     TRACKING_STIMULI = ["People", "Touch"]  # no Sound or Movement: they pull the head around an open room
-    NEUTRAL_HEAD = (0.0, -18.0)  # yaw, pitch: straight ahead at face height of someone about 2 m away
+    NEUTRAL_HEAD = (0.0, -12.0)  # yaw, pitch: straight ahead; the pitch sees standing and seated faces (posture.py);
+    # with people seen lately, ``_look_pitch`` suits them instead
     RECENTRE_AFTER = 3.0  # seconds with nobody in view before the head goes back to neutral
 
     def __init__(
@@ -630,10 +631,10 @@ class AIManager:
         person = self.world.people[0] if self.world is not None and self.world.people else None
         try:
             if person is not None and person.yaw is not None:
-                pitch = person.pitch if person.pitch is not None else self.NEUTRAL_HEAD[1]
+                pitch = person.pitch if person.pitch is not None else self._look_pitch()
                 await self.robot.move_head(person.yaw, pitch, speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
             else:
-                await self.robot.move_head(*self.NEUTRAL_HEAD, speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
+                await self.robot.move_head(*self._neutral_head(), speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
             # face tracking (just switched on by the intent) takes over from here once it sees a face
             await self.robot.set_awareness(
                 True, tracking_mode="Head", engagement_mode="SemiEngaged", stimuli=self.TRACKING_STIMULI
@@ -677,7 +678,7 @@ class AIManager:
 
         async def look():
             try:
-                await self.robot.move_head(target, self.NEUTRAL_HEAD[1], speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
+                await self.robot.move_head(target, self._look_pitch(), speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
             except Exception as exc:  # noqa: BLE001 - a missed glance is not worth an error
                 self.logger.debug(f"Could not glance towards the voice: {exc}")
 
@@ -703,7 +704,7 @@ class AIManager:
             return False  # the camera already sees two people
         head = self.head_angles() if self.head_angles is not None else None
         start_yaw = head[0] if head else None
-        start_pitch = head[1] if head else self.NEUTRAL_HEAD[1]
+        start_pitch = head[1] if head else self._look_pitch()
         before = people_yaws(self.world)
         stops = look_around_yaws(start_yaw, before, rec.get("voice"))
         if not stops:
@@ -767,7 +768,7 @@ class AIManager:
         person = self.world.people[0]
         if person.yaw is None or self.busy or self.robot.direct_commands_running or self.robot.halted:
             return
-        pitch = person.pitch if person.pitch is not None else self.NEUTRAL_HEAD[1]
+        pitch = person.pitch if person.pitch is not None else self._look_pitch()
 
         async def look():
             try:
@@ -945,8 +946,13 @@ class AIManager:
             self.logger.debug(f"Could not resume face tracking: {exc}")
 
     def _look_pitch(self) -> float:
-        """Head pitch for looking for people."""
-        return self.NEUTRAL_HEAD[1]
+        """Head pitch for looking for people: suits whether the people around sit or stand (#39)."""
+        if self.world is None:
+            return self.NEUTRAL_HEAD[1]
+        return self.world.look_pitch()
+
+    def _neutral_head(self) -> Tuple[float, float]:
+        return 0.0, self._look_pitch()
 
     def in_conversation(self, within: float = 60.0) -> bool:
         """Someone talked with Pepper in the last ``within`` seconds (the camera stays open to find them, #24)."""
@@ -1523,10 +1529,10 @@ class AIManager:
                     True, tracking_mode="Head", engagement_mode="SemiEngaged", stimuli=self.TRACKING_STIMULI
                 )
             elif people and people[0].yaw is not None:
-                pitch = people[0].pitch if people[0].pitch is not None else self.NEUTRAL_HEAD[1]
+                pitch = people[0].pitch if people[0].pitch is not None else self._look_pitch()
                 await self.robot.move_head(people[0].yaw, pitch, speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
             else:
-                await self.robot.move_head(*self.NEUTRAL_HEAD, speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
+                await self.robot.move_head(*self._neutral_head(), speed=self.TURN_TO_ARRIVAL_SPEED, wait=False)
         except Exception as exc:  # noqa: BLE001
             self.logger.debug(f"Could not look back: {exc}")
 
@@ -1553,7 +1559,7 @@ class AIManager:
                 if self.face_tracking:
                     await self.robot.set_awareness(False)
                     self._tracking_off = True
-                await self.robot.move_head(*self.NEUTRAL_HEAD, speed=0.15, wait=False)
+                await self.robot.move_head(*self._neutral_head(), speed=0.15, wait=False)
                 self._event("look_at_room")
             except Exception as exc:  # noqa: BLE001
                 self.logger.debug(f"Could not recentre the head: {exc}")

@@ -95,3 +95,11 @@ def pose_from(data, at: float) -> Optional[Pose]:
     if any(math.isnan(v) or math.isinf(v) for v in (x, y, theta)):
         return None
     return Pose(x, y, wrap(theta), at=at, source=MEASURED)
+
+
+def clock_hour(bearing_deg: float) -> int:
+    """A body-frame bearing (degrees, left positive) as a clock position: 12 is straight ahead of the body, 3 o'clock
+    its right, 9 o'clock its left, 6 o'clock behind it. People give directions this way ("I'm at your three
+    o'clock", 2026-12-04, #39)."""
+    hour = round(-bearing_deg / 30.0) % 12
+    return 12 if hour == 0 else int(hour)

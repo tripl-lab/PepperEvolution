@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.ai.glance import EVERY, HEAD_LIMIT, glance_target
+from src.ai.glance import CLEAR, EVERY, HEAD_LIMIT, LIKELY, ROUGH, glance_target, voice_bearing, voice_tier
+from src.world.frames import clock_hour
 
 
 def voice(bearing, sounds=5, spread=5.0):
@@ -18,8 +19,11 @@ class TestGlanceTarget:
         assert glance_target(voice(82), [], 0.0, 100.0, None) == 82
 
     def test_needs_several_sounds_that_agree(self):
-        assert glance_target(voice(82, sounds=2), [], 0.0, 100.0, None) is None  # single sounds were off by 40-56°
-        assert glance_target(voice(82, spread=30.0), [], 0.0, 100.0, None) is None
+        assert glance_target(voice(82, sounds=1), [], 0.0, 100.0, None) is None  # single sounds were off by 40-56°
+        assert glance_target(voice(82, spread=31.0), [], 0.0, 100.0, None) is None
+        # head only: a LIKELY direction is enough to look (2026-12-04, #39)
+        assert glance_target(voice(82, sounds=2), [], 0.0, 100.0, None) == 82
+        assert glance_target(voice(82, spread=30.0), [], 0.0, 100.0, None) == 82
         assert glance_target(None, [], 0.0, 100.0, None) is None
         assert glance_target({"bearing": None}, [], 0.0, 100.0, None) is None
 
@@ -38,6 +42,37 @@ class TestGlanceTarget:
     def test_not_again_within_a_few_seconds(self):
         assert glance_target(voice(82), [], 0.0, 100.0, 100.0 - EVERY + 1) is None
         assert glance_target(voice(82), [], 0.0, 100.0, 100.0 - EVERY - 1) == 82
+
+
+class TestVoiceTier:
+    """How far a voice direction is trusted (#39): measured against an external camera on 2026-12-04."""
+
+    def test_tiers(self):
+        assert voice_tier(voice(40, sounds=3, spread=15.0)) == CLEAR
+        assert voice_tier(voice(40, sounds=3, spread=15.1)) == LIKELY
+        assert voice_tier(voice(40, sounds=2, spread=0.0)) == LIKELY
+        assert voice_tier(voice(40, sounds=9, spread=30.1)) == ROUGH
+        assert voice_tier(voice(40, sounds=1, spread=0.0)) == ROUGH
+        assert voice_tier(None) is None and voice_tier({"bearing": None}) is None
+
+    def test_only_a_clear_direction_places_anyone(self):
+        assert voice_bearing(voice(40, sounds=2)) is None
+        assert voice_bearing(voice(40, sounds=2), likely=True) == 40
+        assert voice_bearing(voice(40, sounds=1), likely=True) is None
+
+    def test_records_from_before_tiers_still_read(self):
+        assert voice_tier({"bearing": 14.8, "sounds": 6, "spread": 8.0}) == CLEAR
+
+
+class TestClockHour:
+    def test_left_is_nine_right_is_three(self):
+        assert clock_hour(0) == 12 and clock_hour(90) == 9 and clock_hour(-90) == 3
+        assert clock_hour(180) == 6 and clock_hour(-180) == 6
+        assert clock_hour(60) == 10 and clock_hour(-60) == 2
+
+    def test_twelve_spans_fifteen_degrees_either_side(self):
+        assert clock_hour(15) == 12 and clock_hour(-15) == 12
+        assert clock_hour(16) == 11 and clock_hour(-16) == 1
 
 
 class TestManagerGlance:

@@ -7,12 +7,39 @@ never the base.
 frame, number of located sounds and their spread), the people in view and the head's angle, so it can be replayed on
 recorded sessions. Voice direction from three or more sounds was within 1-16° of the speaker in front of Pepper, while
 single sounds were off by 40-56° (robot, 2026-10-20, #31); so a glance needs several sounds that agree.
+
+How far a voice direction is trusted (``voice_tier``), checked against an external camera on 2026-12-04 (#39):
+- CLEAR, three or more sounds within MAX_SPREAD: 83% within 20° of the speaker that day and 11 of 11 in the solo
+  sessions of October and November. It places a heard-only person and is offered as a turn.
+- LIKELY, two or more sounds within LIKELY_MAX_SPREAD: 75% within 20° and 88% within 45° that day, but one of two
+  two-sound readings was 55° off before. Good enough to look that way (head, or body when asked), not to place
+  anyone or drive towards.
+- ROUGH, otherwise: single sounds were 72° off at the median that day.
+Even CLEAR readings were sometimes far off (2 of 12 over 90°, from someone seated beside a glass wall), so a turn on
+a voice is always followed by a look.
 """
 
 from typing import Any, Iterable, Optional
 
 MIN_SOUNDS = 3
 MAX_SPREAD = 15.0  # degrees: the located sounds must agree
+LIKELY_MIN_SOUNDS = 2
+LIKELY_MAX_SPREAD = 30.0
+CLEAR, LIKELY, ROUGH = "clear", "likely", "rough"
+
+
+def voice_tier(voice: Optional[dict]) -> Optional[str]:
+    """How far the voice direction can be trusted: CLEAR, LIKELY or ROUGH; None without a direction."""
+    if not voice or voice.get("bearing") is None:
+        return None
+    sounds, spread = voice.get("sounds") or 0, voice.get("spread") or 0.0
+    if sounds >= MIN_SOUNDS and spread <= MAX_SPREAD:
+        return CLEAR
+    if sounds >= LIKELY_MIN_SOUNDS and spread <= LIKELY_MAX_SPREAD:
+        return LIKELY
+    return ROUGH
+
+
 IN_VIEW_WITHIN = 40.0  # degrees: someone in view this close to the voice is probably the speaker
 ALREADY_LOOKING = 20.0  # degrees: the head already points there
 HEAD_LIMIT = 110.0  # HeadYaw reaches ±119.5°; behind Pepper the head cannot look, so it looks as far as it can
@@ -26,10 +53,8 @@ def glance_target(
     now: float,
     last_glance: Optional[float],
 ) -> Optional[float]:
-    """The head yaw to glance at (degrees, left positive), or None."""
-    if not voice or voice.get("bearing") is None:
-        return None
-    if (voice.get("sounds") or 0) < MIN_SOUNDS or (voice.get("spread") or 0.0) > MAX_SPREAD:
+    """The head yaw to glance at (degrees, left positive), or None. Head only, so a LIKELY direction is enough."""
+    if voice_tier(voice) not in (CLEAR, LIKELY):
         return None
     if last_glance is not None and now - last_glance < EVERY:
         return None
@@ -58,11 +83,10 @@ SAME_PERSON = 25.0  # degrees: faces this close together count as one person
 LOOK_AROUND_EVERY = 90.0  # seconds: once per second-voice episode (SECOND_VOICE_WINDOW is 60 s), not per utterance
 
 
-def voice_bearing(voice: Optional[dict]) -> Optional[float]:
-    """The voice's bearing when enough located sounds agree on it (as for a glance), else None."""
-    if not voice or voice.get("bearing") is None:
-        return None
-    if (voice.get("sounds") or 0) < MIN_SOUNDS or (voice.get("spread") or 0.0) > MAX_SPREAD:
+def voice_bearing(voice: Optional[dict], likely: bool = False) -> Optional[float]:
+    """The voice's bearing when enough located sounds agree on it (CLEAR; or LIKELY too, for looking with the head),
+    else None."""
+    if voice_tier(voice) not in ((CLEAR, LIKELY) if likely else (CLEAR,)):
         return None
     return float(voice["bearing"])
 
@@ -75,7 +99,7 @@ def look_around_yaws(
     start = float(head_yaw) if head_yaw is not None else 0.0
     seen = [float(y) for y in people_yaws if y is not None]
     wanted = []
-    bearing = voice_bearing(voice)
+    bearing = voice_bearing(voice, likely=True)
     if bearing is not None:
         wanted.append(bearing)
     wanted += [start + SWING, start - SWING]

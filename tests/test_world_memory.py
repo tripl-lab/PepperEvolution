@@ -327,8 +327,8 @@ class TestVoiceDirection:
         result = await manager.process_user_input(
             "Come to me", source="voice", heard_at=clock.t, spoke_for=1.2, open_mic=False
         )
-        assert "The voice you are answering came from about 50° to your left" in seen["state"]
-        assert "(turn 50 to face it)" in seen["state"]
+        assert "The voice you are answering came from your 10 o'clock, about 50° to your left" in seen["state"]
+        assert "(turn 50 to face it)" in seen["state"] and "then look" in seen["state"]
         assert manager._voice_line == ""  # only for that turn
         assert result["stop_reason"] == "end_turn"
 
@@ -353,3 +353,25 @@ class TestRoughVoiceDirection(TestVoiceDirection):
         clock.t += 1.0
         await manager.process_user_input("Hello", source="voice", heard_at=clock.t, spoke_for=1.2, open_mic=False)
         assert "rough guess" in seen["state"] and "to face it" not in seen["state"]
+
+    async def test_two_sounds_offer_a_look_but_place_nobody(self, mock_robot, mock_ai_provider):
+        # 2026-12-04 (#39): two agreeing sounds were within 20° of the speaker in 6 of 7 utterances
+        from src.ai.manager import AIManager
+        from src.ai.models import AIResponse
+
+        world, clock = world_at()
+        see(world)  # nobody in view
+        seen = {}
+
+        async def chat(messages, tools=None, system=None, on_text=None):
+            seen["state"] = system[1]["text"]
+            return AIResponse(text="Hello.", stop_reason="end_turn")
+
+        mock_ai_provider.chat.side_effect = chat
+        manager = AIManager(mock_robot, mock_ai_provider, speak_responses=False, tablet_subtitles=False, world=world)
+        self.sounds(world, clock, -90.0, n=2)
+        clock.t += 1.0
+        await manager.process_user_input("Find me", source="voice", heard_at=clock.t, spoke_for=1.2, open_mic=False)
+        assert "probably came from your 3 o'clock" in seen["state"] and "(turn -90 to face it)" in seen["state"]
+        assert "only drive towards them once you see them" in seen["state"]
+        assert "you heard someone" not in world.summary()  # not placed: LIKELY is not enough for a heard-only person

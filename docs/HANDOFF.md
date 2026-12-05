@@ -385,7 +385,7 @@ About 22 minutes in a classroom: the tester, plus a group of students who agreed
 
 **What the video showed (#39)**
 - The microphones were better than Pepper treats them. Across 53 turns scored against sensor-grade truth, the median error was 17°. Readings labelled "ok" had a median error of 9°.
-- Taking the largest cluster of sounds instead of the mean raised the share within 20° from 51% to 72%.
+- **Corrected:** a first analysis said the largest cluster of sounds beat the mean (51% to 72% within 20°). It had used the turn's processing time as the speech length, so its windows took in other voices. On windows that reproduce the live sound counts, the cluster gave no measurable gain, and the mean was kept.
 - The search failures came from how readings were used: a good reading labelled "do not turn", a turn of 60° where about 160° was needed, and the mind reasoning out positions from conversation history.
 - Voice ID put the voice of a student behind Pepper on the tester (12 of 15 utterances).
 - Pepper's camera saw nobody in 66% of its frames, with the head pitched up at a seated room.
@@ -393,7 +393,7 @@ About 22 minutes in a classroom: the tester, plus a group of students who agreed
 **External camera as truth:** this worked where conversational anchors misled. The tester wants more sessions like it. Frames went to Claude Code for speaker attribution as a trial (`docs/DATA_FLOWS.md`); the recording consent is to be updated to cover it.
 
 **Next round of fixes**
-1. Largest-cluster voice bearing, and trusting clustered readings.
+1. **Done (code, not yet on the robot):** trust tiers for voice direction, given to the mind as clock directions, and a sound window starting 1.0 s before the reported speech (27 clear readings instead of 18 that day, equally accurate). Clear (3+ sounds within 15°): turn when asked to face, find or come, then look. Likely (2+ within 30°): turn to look when asked, but no heard-only person and no driving until seen. Rough: unchanged. Check on the robot: "I'm at your three o'clock" and "turn to me" from beside or behind, with nobody in view.
 2. The automatic search routine: audio, then a turn with head and body together, then camera confirmation, then sweep on.
 3. One room model given to the mind as clock directions.
 4. Head pitch for seated people.

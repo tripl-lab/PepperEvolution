@@ -22,17 +22,18 @@ from ..decide.router import choose as choose_action
 from ..decide.router import plan as plan_action
 from ..pepper.robot import PepperRobot, Photo
 from .glance import (
+    CLEAR,
     HOLD,
+    LIKELY,
     LOOK_AROUND_EVERY,
-    MAX_SPREAD,
-    MIN_SOUNDS,
     glance_target,
     look_around_yaws,
     others_found,
     people_yaws,
-    voice_bearing,
+    voice_tier,
 )
 from .intents import INTENTS, Intent, IntentExecutor, match_intent
+from ..world.frames import clock_hour
 from ..world.observations import CAMERA, HEARD, IDENTITY, MIND, SAID
 from ..world.views import addressee_context
 from ..orchestra.engines import for_model as engine_for_model
@@ -832,35 +833,50 @@ class AIManager:
         self.recorder.record_turn(out)
 
     VOICE_END_SILENCE = 0.7  # the recogniser ends an utterance after about 1 s of silence: no voice in the tail
+    # The recogniser's duration starts after the first word's onset: from 1.0 s before it, clear readings came on 27
+    # utterances instead of 18, as accurate (2026-12-04, against an external camera, #39)
+    VOICE_START_MARGIN = 1.0
 
     def _voice_direction(
         self, source: str, heard_at: Optional[float], spoke_for: Optional[float], rec: Dict[str, Any]
     ) -> str:
         """Where the voice of this utterance came from (bridge sound localisation), as a line for the mind, and the
-        speaker attached to the person in that direction (#12, #24). Empty when nothing was located."""
+        speaker attached to the person in that direction (#12, #24). Empty when nothing was located. How far the
+        direction is trusted (``glance.voice_tier``) decides what the line lets the mind do (#39)."""
         if source != "voice" or heard_at is None or self.world is None or not getattr(self.world, "sounds", None):
             return ""
-        start = heard_at - (spoke_for + 0.5 if spoke_for else 5.0)
+        start = heard_at - (spoke_for + self.VOICE_START_MARGIN if spoke_for else 5.0)
         voice = self.world.voice_direction(start, heard_at - self.VOICE_END_SILENCE)
         if voice is None:
             return ""
-        self.world.attach_voice(voice["heading"], rough=voice_bearing(voice) is None)
+        tier = voice_tier(voice)
+        self.world.attach_voice(voice["heading"], rough=tier != CLEAR)  # a heard-only person only on CLEAR
         rec["voice"] = {k: voice[k] for k in ("bearing", "sounds", "spread")}
+        rec["voice"]["tier"] = tier
         bearing = voice["bearing"]
         degrees = int(round(abs(bearing) / 5.0) * 5)
         if degrees < 10:
-            return "The voice you are answering came from straight ahead of your body."
+            return "The voice you are answering came from straight ahead of your body (12 o'clock)."
         side = "left" if bearing > 0 else "right"
-        if voice["sounds"] < MIN_SOUNDS or voice["spread"] > MAX_SPREAD:
-            # a single located sound is often 40-56° off (#31); offering "turn -45" made the mind act on it (2026-11-05)
-            return (
-                f"The voice you are answering may have come from your {side}, but this is a rough guess from very "
-                "few sounds and often wrong: do not turn your body because of it."
-            )
+        hour = clock_hour(bearing)
         turn = degrees if bearing > 0 else -degrees
+        where = f"your {hour} o'clock, about {degrees}° to your {side} of where your body points now (turn {turn} to face it)"
+        if tier == CLEAR:
+            return (
+                f"The voice you are answering came from {where}. Directions this clear were right to within about 20° "
+                "most of the time: if you are asked to face, find or come to the speaker, turn that way first, then "
+                "look to make sure it is them."
+            )
+        if tier == LIKELY:
+            return (
+                f"The voice you are answering probably came from {where}, from only a few sounds. If you are asked to "
+                "face or find the speaker and do not see them, turn that way and look; only drive towards them once "
+                "you see them."
+            )
+        # a single located sound is often 40-56° off (#31); offering "turn -45" made the mind act on it (2026-11-05)
         return (
-            f"The voice you are answering came from about {degrees}° to your {side} of where your body points now "
-            f"(turn {turn} to face it)."
+            f"The voice you are answering may have come from your {side}, but this is a rough guess from very few "
+            "sounds and often wrong: do not turn your body because of it."
         )
 
     TIMELINE_EVENTS = ("greeting", "camera_event", "handshake")  # also kept in working memory (recall)

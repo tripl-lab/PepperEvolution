@@ -25,13 +25,14 @@ default.
     ends, with why. It starts only when the person's own words in that turn ask for it ("follow me", "come with
     me"), checked in code: never in a sensor, greeting or initiative turn, never on "don't follow me".
   - The host steers, in short steps: about every 0.25 s it reads `/sensors`, then turns to face the person or
-    drives up to 0.4 m at 0.3 m/s, leaving at least 1.0 m by their distance and the front sonar. A drive is cut if
+    drives up to 0.4 m at 0.3 m/s, leaving at least 1.0 m by their distance and 0.8 m by the front sonar. A drive is cut if
     they come within 0.8 m. Each step goes through the ordinary `/move/turn` and `/move/forward`, so the sonar
     guard and NAOqi's collision protection apply to each one. `ALTracker`'s Move mode was not used; the reasons are
     in docs/ROADMAP.md, Milestone 3.
   - It ends at once on "stop" (by voice, `robot.stop()`, or `/stop` from any client), an emergency stop, a head
-    touch, a bumper, the person unseen for over 2 s, a step cut short or refused, 8 s with the person standing
-    within reach, or 90 s.
+    touch, a bumper, the person unseen for over 2 s, a step cut short or refused, 8 s without a step (arrived, or
+    blocked by the sonar), or 90 s. One follow per request: one that ended is not restarted in the same turn.
+    "Stop following me" and "don't follow me" are now the stop intent, so they never wait behind the turn.
   - Bridge: `/sensors` carries `stops`, a count of `/stop`, `/emergency_stop` and halts, so the host sees a stop
     from another client even between steps. Needs a plain `deploy.py`.
   - Tested offline (every stop condition, against a simulated base and person) and on the virtual Pepper, with a

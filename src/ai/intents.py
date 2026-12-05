@@ -61,6 +61,8 @@ INTENTS: List[Intent] = [
         [
             r"stop",
             r"stop (?:it|that|moving|there|everything)",
+            r"stop following(?: me| us)?",  # follow me (#18) must end at once, not wait behind the turn
+            r"don'?t follow(?: me| us)?",
             r"halt",
             r"freeze",
             r"don'?t move",

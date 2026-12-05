@@ -231,6 +231,11 @@ class ToolExecutor:
         if self.robot.halted:
             return self.halted_outcome()
         source, words = self.turn_request
+        if source is not None and words == "":
+            return ToolOutcome.failure(
+                "You already followed once this turn. Do not start again: tell them how it ended; if they want you to "
+                "go on, they can ask again."
+            )
         if not explicit_request(source, words):
             return ToolOutcome.failure(
                 "You follow someone only when their own words this turn ask you to ('follow me', 'come with me'), "
@@ -241,6 +246,7 @@ class ToolExecutor:
             seconds = float(seconds) if seconds is not None else None
         except (TypeError, ValueError):
             return ToolOutcome.failure("seconds must be a number from 10 to 90.")
+        self.turn_request = (source, "")  # one follow per request: a stop (a head touch, lost) is never undone
         result = await self.follower.run(seconds)
         return ToolOutcome(bool(result.get("followed")), result)
 

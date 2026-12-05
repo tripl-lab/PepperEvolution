@@ -104,6 +104,12 @@ class TestMatchIntent:
         assert match_intent("quiet").hushes and not match_intent("quiet").aborts_turn
         assert not match_intent("wake up").aborts_turn and not match_intent("wake up").hushes
 
+    def test_stop_following_is_a_stop(self):
+        """Follow me (#18): ending a follow must not wait behind the turn that runs it."""
+        for phrase in ("stop following me", "Stop following.", "don't follow me", "stop following us please"):
+            assert match_intent(phrase).name == "stop", phrase
+        assert match_intent("follow me") is None
+
 
 class TestIntentExecutor:
     async def test_emergency_stop(self, mock_robot):

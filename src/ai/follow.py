@@ -11,15 +11,15 @@ and ``/move/forward``. So every step passes the bridge's guards (halted, resting
 clamp) with NAOqi's collision protection on, and a step is never longer than 0.4 m at 0.3 m/s.
 
 - ``plan_step()`` is pure: turn to face the person when they are more than 15° off, otherwise drive so that at
-  least ``TARGET`` (1.0 m) is left by both the person's distance and the front sonar; never closer than ``KEEP``
-  (0.8 m), never backwards.
+  least ``TARGET`` (1.0 m) is left by the person's distance and ``KEEP`` (0.8 m) by the front sonar; never
+  backwards.
 - ``explicit_request()`` is pure: only a person's own words this turn ("follow me", "come with me") start it, never
   a sensor event, a greeting or Pepper's own initiative.
 - ``Follower`` runs it: face tracking paused and the head straight (the camera looks where the body drives), a
   watcher reading the sensors during every move, and an end at once on "stop" (the stop intent, ``robot.stop()``,
   or a ``/stop`` from any client, seen by the bridge's ``stops`` count), an emergency stop, a head touch or a
-  bumper, the person lost for more than ``LOST_AFTER`` (2 s), a move cut short or refused, the person standing
-  within reach for ``ARRIVED_AFTER`` (8 s: they have arrived), or the time limit.
+  bumper, the person lost for more than ``LOST_AFTER`` (2 s), a move cut short or refused, ``ARRIVED_AFTER`` (8 s)
+  without a move (they are within reach: arrived; or the sonar holds Pepper back: blocked), or the time limit.
 """
 
 import asyncio
@@ -31,8 +31,8 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from ..world.frames import Pose, pose_from
 
 MAX_SPEED = 0.3  # m/s, every drive (the bridge allows up to 0.55)
-KEEP = 0.8  # metres: never drive closer to the person than this
-TARGET = 1.0  # metres: a drive leaves at least this much (by the person's distance and the front sonar)
+KEEP = 0.8  # metres: never drive closer to the person than this (nor, by the front sonar, to anything ahead)
+TARGET = 1.0  # metres: a drive leaves at least this much to the person, by their distance
 STEP_MAX = 0.4  # metres per drive: the sonar guard is checked before each one
 STEP_MIN = 0.1  # metres: a shorter drive is not worth making
 TURN_WITHIN = 15.0  # degrees: further off than this, turn to face them before driving
@@ -78,11 +78,13 @@ class Step:
 
 def plan_step(bearing: float, distance: float, sonar_front: Optional[float] = None) -> Step:
     """One move towards a person at ``bearing`` (degrees, body frame) and ``distance`` (metres): a turn to face
-    them, or a forward drive that leaves at least TARGET by their distance and by the front sonar, or nothing."""
+    them, or a forward drive that leaves at least TARGET by their distance and KEEP by the front sonar (which sees
+    the person's legs, or whatever else is ahead), or nothing."""
     if abs(bearing) > TURN_WITHIN:
         return Step(turn=round(bearing, 1))
-    gap = distance if sonar_front is None else min(distance, sonar_front)
-    drive = min(STEP_MAX, gap - TARGET)
+    drive = min(STEP_MAX, distance - TARGET)
+    if sonar_front is not None:
+        drive = min(drive, sonar_front - KEEP)
     if drive < STEP_MIN:
         return Step()
     return Step(drive=round(drive, 2))
@@ -130,6 +132,8 @@ ENDINGS = {
     "bumper": "Your bumper hit something, so you stopped following.",
     "lost": "You lost sight of them for more than two seconds and stopped. If they want you to go on, they should "
     "stand in front of you and ask again.",
+    "blocked": "Something close in front of you (your front sonar) kept you from driving, so you stopped following. "
+    "Say so; they may need to move it, or lead you another way.",
     "arrived": "They stopped near you and stayed, so you stopped following: you have arrived.",
     "time": "You reached the time limit for following and stopped. Ask whether they want you to go on.",
     "interrupted": "A move was cut short (an obstacle, collision protection or a stop), so you stopped following.",
@@ -241,10 +245,11 @@ class Follower:
         steps = 0
         idle_since: Optional[float] = None
         ended: Optional[str] = None
-        self.running = True
         self._event("follow_start", distance=target.distance, bearing=target.bearing, limit=limit)
-        paused = await self.pause_tracking()
+        paused = False
         try:
+            self.running = True
+            paused = await self.pause_tracking()
             await self.robot.move_head(0.0, self.pitch(), speed=0.2, wait=False)  # the camera looks where it drives
             while True:
                 ended = self._ending(snapshot, deadline, last_seen)
@@ -256,7 +261,8 @@ class Follower:
                     if step.idle and fresh:
                         idle_since = self._clock() if idle_since is None else idle_since
                         if self._clock() - idle_since >= self.arrived_after:
-                            ended = "arrived"
+                            # near enough to them, or held back by the sonar while they are still further away
+                            ended = "blocked" if plan_step(target.bearing, target.distance).drive else "arrived"
                             break
                     await asyncio.sleep(self.poll)  # close enough, or not seen just now: look again
                 else:

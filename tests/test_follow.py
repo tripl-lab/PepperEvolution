@@ -42,8 +42,9 @@ class TestPlanStep:
         assert plan_step(0.0, 0.5).idle  # closer than KEEP: never backwards, just wait
 
     def test_the_front_sonar_also_limits_the_drive(self):
-        assert plan_step(0.0, 3.0, sonar_front=1.2).drive == pytest.approx(0.2)
-        assert plan_step(0.0, 3.0, sonar_front=0.9).idle
+        assert plan_step(0.0, 3.0, sonar_front=1.2).drive == pytest.approx(0.4)
+        assert plan_step(0.0, 3.0, sonar_front=1.0).drive == pytest.approx(0.2)
+        assert plan_step(0.0, 3.0, sonar_front=0.85).idle  # the person's legs, or a door frame: KEEP from it too
 
     def test_no_drive_ends_within_keep(self):
         for d in [x / 20 for x in range(0, 100)]:
@@ -51,8 +52,8 @@ class TestPlanStep:
                 step = plan_step(0.0, d, sonar)
                 assert step.drive >= 0
                 if step.drive:
-                    gap = d if sonar is None else min(d, sonar)
-                    assert gap - step.drive >= TARGET - 1e-9 >= KEEP
+                    assert d - step.drive >= TARGET - 1e-9 >= KEEP
+                    assert sonar is None or sonar - step.drive >= KEEP - 1e-9
                     assert step.drive <= STEP_MAX
 
 
@@ -118,6 +119,7 @@ class SimRobot:
         self._stop = False
         self.complete = True  # False: the next move is cut short (collision protection)
         self.refuse = False  # True: the next drive is refused (the sonar guard)
+        self.sonar_front = None  # a fixed front sonar reading (None: no reading)
         self._last = time.monotonic()
 
     def _advance(self):
@@ -139,7 +141,7 @@ class SimRobot:
         return {
             "pose": [self.x, self.y, self.theta],
             "people": people,
-            "sonar": {"front": None, "back": None},
+            "sonar": {"front": self.sonar_front, "back": None},
             "touch": dict(self.touch),
             "bumpers": dict(self.bumpers),
             "stops": self.bridge_stops,
@@ -359,6 +361,12 @@ class TestFollower:
         report = await asyncio.wait_for(make_follower(robot).run(), 2)
         assert report["ended"] == "refused" and robot.drives == []
 
+    async def test_held_back_by_the_sonar_is_blocked_not_arrived(self):
+        robot = SimRobot(person=(2.5, 0.0))
+        robot.sonar_front = 0.7  # something close ahead that is not the person
+        report = await asyncio.wait_for(make_follower(robot).run(), 2)
+        assert report["ended"] == "blocked" and robot.drives == [] and "sonar" in report["note"]
+
     async def test_emergency_stop_mid_follow(self):
         robot = SimRobot(person=(TARGET, 0.0))
         follower = make_follower(robot)
@@ -387,6 +395,14 @@ class TestTool:
         executor.turn_request = ("voice", "Pepper, follow me please")
         outcome = await executor.execute("follow_person", {"seconds": 30})
         assert outcome.ok and executor.follower.run.await_args.args[0] == 30.0
+
+    async def test_one_follow_per_request(self, executor):
+        """A follow that ended on a head touch or a lost person is not restarted in the next tool round."""
+        executor.turn_request = ("voice", "follow me")
+        assert (await executor.execute("follow_person", {})).ok
+        again = await executor.execute("follow_person", {})
+        assert not again.ok and "already followed" in again.data["error"]
+        executor.follower.run.assert_awaited_once()
 
     async def test_refused_without_a_request_this_turn(self, executor):
         for request in [("event", "[Sensor event] Someone arrived."), ("voice", "what's that?"), (None, None)]:
@@ -441,7 +457,8 @@ class TestManager:
             ]
         )
         await m.process_user_input("follow me", source="user")
-        assert seen == [("user", "follow me")] and m.executor.turn_request == (None, None)
+        # the gate passed on the person's words, the request was used up by this follow, and cleared after the turn
+        assert seen == [("user", "")] and m.executor.turn_request == (None, None)
 
     async def test_head_touch_and_bumper_events_interrupt_even_when_touch_reactions_are_off(
         self, mock_robot, mock_ai_provider
@@ -459,6 +476,57 @@ class TestManager:
         await m.handle_event("touch", {"sensor": "hand_left", "touched": True})
         await m.handle_event("bumper", {"sensor": "front_left", "pressed": True})
         assert follower.interrupt.call_args_list[-1].args == ("bumper",) and follower.interrupt.call_count == 2
+
+
+class TestWithTheManager:
+    """The real AIManager, ToolExecutor, intents, PepperRobot and FakeBridgeClient."""
+
+    def manager(self, fake_robot, mock_ai_provider):
+        from src.ai.manager import AIManager
+
+        m = AIManager(fake_robot, mock_ai_provider, world=WorldModel())
+        m.use_follow()
+        m.executor.follower.poll = 0.02
+        return m
+
+    @staticmethod
+    def follow_then_text():
+        from src.ai.models import AIResponse, ToolCall
+
+        return AsyncMock(
+            side_effect=[
+                AIResponse(
+                    tool_calls=[ToolCall(id="t1", name="follow_person", input={})],
+                    stop_reason="tool_use",
+                    model="claude-opus-5",
+                ),
+                AIResponse(text="Okay.", stop_reason="end_turn", model="claude-opus-5"),
+            ]
+        )
+
+    async def test_the_stop_intent_ends_a_follow(self, fake_robot, fake_bridge, mock_ai_provider):
+        m = self.manager(fake_robot, mock_ai_provider)
+        mock_ai_provider.chat = self.follow_then_text()
+        fake_bridge.people = [{"id": 3, "distance": 2.5, "yaw": 0.0}]  # stays 2.5 m ahead: it keeps driving
+        turn = asyncio.create_task(m.process_user_input("follow me", source="user", speak=False))
+        await when(lambda: any(c["action"] == "move_forward" for c in fake_bridge.calls))
+        await m.process_user_input("stop", source="voice", speak=False)
+        result = await asyncio.wait_for(turn, 3)
+        follow = result["tool_calls"][0]
+        assert follow["name"] == "follow_person" and "told to stop" in follow["result"]
+        actions = [c["action"] for c in fake_bridge.calls]
+        stopped = actions.index("stop")
+        assert "move_forward" not in actions[stopped:]
+        assert all(c["speed"] <= MAX_SPEED for c in fake_bridge.calls if c["action"] == "move_forward")
+
+    async def test_never_from_an_event_turn(self, fake_robot, fake_bridge, mock_ai_provider):
+        m = self.manager(fake_robot, mock_ai_provider)
+        mock_ai_provider.chat = self.follow_then_text()
+        m.executor.follower.run = AsyncMock()
+        result = await m.process_user_input("[Sensor event] follow me", source="event", speak=False)
+        assert result["tool_calls"][0]["ok"] is False
+        m.executor.follower.run.assert_not_awaited()
+        assert not any(c["action"] in ("move_forward", "turn") for c in fake_bridge.calls)
 
 
 class TestStopCounts:

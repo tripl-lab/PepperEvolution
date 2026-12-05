@@ -221,6 +221,18 @@ class TestTimelinesAndChirp:
         result = await asyncio.wait_for(task, timeout=5)
         assert result["completed"] is False and result["duration"] < 6
 
+    async def test_head_keys_hold_tracking_and_it_comes_back(self, client):
+        import asyncio
+
+        await client.prepare()
+        await client.set_awareness(True)
+        result = await client.play_timeline(["HeadYaw", "HeadPitch"], [[1.0, 2.0], [1.0, 2.0]], [[0.4, 0.0], [0.1, 0.0]])
+        assert result["completed"] is True
+        status = await client.status()
+        assert status.get("awareness") is True  # held off for the timeline, reported as on (held, not disabled)
+        await asyncio.sleep(2.5)  # the hold ends 1 s after the timeline
+        assert (await client.status()).get("awareness") is True
+
     async def test_never_the_wheels(self, client):
         with pytest.raises(BridgeError, match="not a joint"):
             await client.play_timeline(["WheelFL"], [[1.0]], [[0.0]])

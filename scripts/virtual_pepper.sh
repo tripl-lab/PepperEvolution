@@ -84,6 +84,8 @@ case "${1:-status}" in
     # take them down with it, as a real shutdown would.
     pkill -f "[n]aoqi-bin --qi-listen-url tcp://127.0.0.1:$NAOQI_PORT" 2>/dev/null
     pkill -f "[n]aoqi-service --qi-url tcp://127.0.0.1:$NAOQI_PORT" 2>/dev/null
+    # the pid file can name the wrapper shell, not python: killing it left the bridge running old code (2026-12-05)
+    pkill -f "[p]epper_bridge.py --port=$BRIDGE_PORT" 2>/dev/null && echo "stopped a bridge without a pid file"
     true ;;
   status)
     if alive "$(naoqi_pid)"; then echo "NAOqi: running (pid $(naoqi_pid)), $("$SUITE/bin/qicli" info --qi-url "tcp://127.0.0.1:$NAOQI_PORT" 2>/dev/null | grep -c '^[0-9]' || echo 0) services"; else echo "NAOqi: not running"; fi

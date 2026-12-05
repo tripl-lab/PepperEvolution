@@ -16,6 +16,7 @@ def text(t, stop="end_turn"):
 @pytest.fixture
 def manager(mock_robot, mock_ai_provider):
     mock_robot.set_chest_color = AsyncMock(return_value={})
+    mock_robot.last_chest_color = None
     m = AIManager(mock_robot, mock_ai_provider, speak_responses=False, tablet_subtitles=False, chest_errors=True)
     return m
 
@@ -31,6 +32,14 @@ class TestChest:
         assert manager.robot.set_chest_color.await_args.args == ("off",)
         await manager.process_user_input("and again")
         assert manager.robot.set_chest_color.await_count == 2  # nothing to change
+
+    async def test_a_colour_chosen_before_comes_back(self, manager, mock_ai_provider):
+        manager.robot.last_chest_color = "green"
+        mock_ai_provider.chat = AsyncMock(return_value=text("", stop="max_tokens"))
+        await manager.process_user_input("hello")
+        mock_ai_provider.chat = AsyncMock(return_value=text("Hi."))
+        await manager.process_user_input("hello again")
+        assert manager.robot.set_chest_color.await_args.args == ("green",)
 
     async def test_an_exception_from_the_mind_shows_too(self, manager, mock_ai_provider):
         mock_ai_provider.chat = AsyncMock(side_effect=RuntimeError("API down"))

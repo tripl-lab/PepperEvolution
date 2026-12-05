@@ -203,6 +203,7 @@ class AIManager:
         self.backchannel_after = backchannel_after  # seconds of silence before a filler ("Hmm.") is spoken
         self.chest_errors = chest_errors  # #1: the chest LED turns red after a failed turn, off after a good one
         self._chest_red = False
+        self._chest_before: Optional[str] = None
         self._thought_with_hands = False
         self._turn_failed = False
         self.thinking_gesture = thinking_gesture if thinking_gesture in THINKING_MODES else "off"  # #1
@@ -1402,7 +1403,11 @@ class AIManager:
         if not self.chest_errors or self.robot.halted or failed == self._chest_red:
             return
         try:
-            await self.robot.set_chest_color("red" if failed else "off")
+            if failed:
+                self._chest_before = getattr(self.robot, "last_chest_color", None)
+                await self.robot.set_chest_color("red")
+            else:  # back to what the chest showed before (set by the mind or the operator), or off
+                await self.robot.set_chest_color(self._chest_before or "off")
             self._chest_red = failed
         except Exception as exc:  # noqa: BLE001
             self.logger.debug(f"Chest LED failed: {exc}")

@@ -141,6 +141,7 @@ def mock_robot(mock_connection):
     robot.photo_resolution = 2
     robot.last_prepare = {}
     robot.last_eye_color = None
+    robot.last_chest_color = None
     robot.logger = MagicMock()
     robot._event_callbacks = []
     robot._state_task = None

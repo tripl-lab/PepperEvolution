@@ -183,6 +183,7 @@ class PepperRobot:
         self.motion_observer: Optional[Callable[[str, Dict[str, Any]], None]] = None
         self.last_prepare: Dict[str, Any] = {}
         self.last_eye_color: Optional[str] = None  # colour chosen by the model/user (restored after state signals)
+        self.last_chest_color: Optional[str] = None  # restored after an error was shown on the chest (#1)
         self.logger = logger.bind(module="PepperRobot")
         self._event_callbacks: List[Callable[[str, Dict[str, Any]], Coroutine]] = []
         self._state_task: Optional[asyncio.Task] = None
@@ -455,7 +456,9 @@ class PepperRobot:
         return result
 
     async def set_chest_color(self, color: str) -> Dict[str, Any]:
-        return await self.bridge.set_chest_leds(color=color)
+        result = await self.bridge.set_chest_leds(color=color)
+        self.last_chest_color = color
+        return result
 
     async def set_volume(self, level: int) -> Dict[str, Any]:
         return await self.bridge.set_volume(level)

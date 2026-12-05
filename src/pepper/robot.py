@@ -176,6 +176,7 @@ class PepperRobot:
         self.last_head_move_at: Optional[float] = None  # time.monotonic() of the last head move
         self.holding_pose = 0  # poses being held (a handshake): speech must not gesture over them
         self.halted = False  # emergency stop pressed; cleared by wake_up()/prepare()
+        self.stops = 0  # stop()/emergency_stop() calls from this host, counted before the request (follow me, #18)
         self.direct_commands_running = 0  # UI/API commands in flight (event reactions wait)
         self.photo_resolution = 2  # 0=QQVGA 1=QVGA 2=VGA 3=4VGA
         self.photo_record_dir: Optional[str] = None  # PHOTO_RECORD_DIR: keep every photo locally for testing
@@ -404,11 +405,13 @@ class PepperRobot:
         return await self.bridge.rest()
 
     async def stop(self) -> Dict[str, Any]:
+        self.stops += 1  # before the request: a routine waiting between moves ends at once (#18)
         return await self.bridge.stop()
 
     async def emergency_stop(self) -> Dict[str, Any]:
         self.logger.warning("Emergency stop activated!")
         self.halted = True  # set before the request so concurrent turns stop immediately
+        self.stops += 1
         return await self.bridge.emergency_stop()
 
     async def take_picture(self, camera: int = 0, resolution: Optional[int] = None) -> Photo:
@@ -489,6 +492,11 @@ class PepperRobot:
     async def get_sensors(self) -> Dict[str, Any]:
         """Get aggregated sensor data."""
         return await self.sensors.get_all()
+
+    async def read_sensors(self) -> Dict[str, Any]:
+        """The bridge's /sensors as it is (people with yaw and distance, sonar, touch, pose, ``stops``); raises
+        BridgeError. Fresh on every call, unlike the debounced ``people`` events (follow me, #18)."""
+        return await self.bridge.get_sensors()
 
     # ------------------------------------------------------------------
     # Events

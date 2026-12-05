@@ -44,6 +44,7 @@ from .models import (
     ANIMATION_PROMPT,
     CLOSING,
     ERROR_TEXT,
+    FOLLOW_PROMPT,
     MAP_PROMPT,
     MEMORY_PROMPT,
     SEARCH_PROMPT,
@@ -53,8 +54,9 @@ from .models import (
 )
 from .speech import SpeechStreamer, looks_like_tool_xml, strip_animation_tags, strip_tool_xml
 from .tool_executor import ToolExecutor
+from .follow import Follower
 from .search import PersonSearch
-from .tools import MAP_TOOLS, MEMORY_TOOLS, SEARCH_TOOLS, TOOLS, library_tools
+from .tools import FOLLOW_TOOLS, MAP_TOOLS, MEMORY_TOOLS, SEARCH_TOOLS, TOOLS, library_tools
 
 ResponseCallback = Callable[[Dict[str, Any]], Awaitable[None]]
 PartialCallback = Callable[[str], Awaitable[None]]
@@ -958,6 +960,21 @@ class AIManager:
         self.tools = self.tools + SEARCH_TOOLS
         self.system_prompt = self.system_prompt.replace(CLOSING, SEARCH_PROMPT + CLOSING)
 
+    def use_follow(self):
+        """FOLLOW_ME (#18): the follow_person tool and its instructions. Called once at start-up, before the first
+        turn, so the cached prompt never changes mid-session."""
+        self.executor.follower = Follower(
+            self.robot,
+            pause_tracking=self._pause_tracking,
+            resume_tracking=self._resume_tracking,
+            should_stop=lambda: self._abort or bool(self.robot.halted),
+            pitch=self._look_pitch,
+            clock=self._clock,
+            event=self._event,
+        )
+        self.tools = self.tools + FOLLOW_TOOLS
+        self.system_prompt = self.system_prompt.replace(CLOSING, FOLLOW_PROMPT + CLOSING)
+
     async def _pause_tracking(self) -> bool:
         """Face tracking off for a search (it would pull the head away); True when it was on."""
         if not self.face_tracking or self._tracking_off:
@@ -1056,6 +1073,7 @@ class AIManager:
 
         self._hush = False
         self._abort = False
+        self.executor.turn_request = (source, user_input)  # follow me starts only on a person's own words (#18)
         self._spoke_this_turn = False
         self._eye_color_at_start = self.robot.last_eye_color
         speaker = SpeechStreamer(
@@ -1250,6 +1268,7 @@ class AIManager:
             self._turn_failed = True  # the mind's call failed (network, API): shown on the chest, then raised
             raise
         finally:
+            self.executor.turn_request = (None, None)
             if backchannel is not None:
                 backchannel.cancel()
             spoken = await speaker.finish()
@@ -1484,6 +1503,12 @@ class AIManager:
                 people = self.world.people if self.world is not None else []
                 self._turn_towards(people[0] if people else None)  # someone back before it counted as an arrival
             return
+        follower = self.executor.follower
+        if follower is not None and follower.running:  # follow me (#18): a head touch or a bumper ends it at once
+            if event_type == "touch" and data.get("touched") and str(data.get("sensor", "")).startswith("head"):
+                follower.interrupt("head_touch")
+            elif event_type == "bumper" and data.get("pressed"):
+                follower.interrupt("bumper")
         if not self.react_to_touch:
             return
         if event_type == "touch" and not data.get("touched"):

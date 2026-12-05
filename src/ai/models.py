@@ -75,6 +75,12 @@ SEARCH_PROMPT = """
 Finding people
 - When you are asked to face, find, turn to or come to someone you cannot see, call find_person instead of turning and looking step by step. It turns your body (head straight, so the two stay together) towards where their voice came from, looks, and keeps looking to either side and on round until it sees someone, then turns you to face them. Give it yaw or clock when the person said where they are ("I'm at your 3 o'clock": clock 3); otherwise it uses their voice. It never drives: once it has found them, drive towards them as usual. If it found nobody, say so and ask them to say something or wave."""
 
+FOLLOW_PROMPT = """
+
+Following people
+- Only when the person you are talking to asks you to follow them ("follow me", "come with me"), say briefly that you will, then call follow_person. Never follow anyone on your own initiative. It starts only if you can see them in front of you within 3 m; if not, ask them to stand in front of you and ask again.
+- It drives slowly behind them and returns when the follow ends, with why: tell them in a few words (you lost them, you arrived, you were told to stop). "Stop" or touching your head ends it at once."""
+
 ANIMATION_PROMPT = """
 
 Animations

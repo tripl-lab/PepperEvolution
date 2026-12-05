@@ -513,6 +513,7 @@ class Robot(object):
         self.tablet_state = {"text": "", "updated": 0.0}
         self._tablet_shown = False
         self.halted = False  # set by emergency_stop; motion is refused until wake_up/prepare
+        self.stops = 0  # /stop, /emergency_stop and halts so far (in /sensors): a host routine sees others' stops
         self.extractors = {}  # service name -> subscribed?
         self._awareness_resume = None  # threading.Timer that resumes people tracking after a head move
         self._tracking_held = False  # face tracking switched off by the bridge for a head move or photo
@@ -667,6 +668,7 @@ class Robot(object):
             "people_count": len(people_ids) if people_ids is not None else None,
             "people_ids": people_ids,
             "people": people,
+            "stops": self.stops,
             "sonar_ok": bool(self.extractors.get("ALSonar", False)),
             "people_ok": bool(self.extractors.get("ALPeoplePerception", False)),
             "timestamp": time.time(),
@@ -974,6 +976,7 @@ class Robot(object):
 
     def stop(self):
         """Stop base motion and any running animation (animations are behaviours)."""
+        self.stops += 1
         motion = self.svc("ALMotion")
         self._try(lambda: self.svc("ALBehaviorManager").stopAllBehaviors())
         self._stop_timeline()
@@ -984,6 +987,7 @@ class Robot(object):
 
     def halt(self):
         """Stop everything that moves or talks, without changing stiffness (used on shutdown)."""
+        self.stops += 1
         self._try(lambda: self.svc("ALBehaviorManager").stopAllBehaviors())
         self._try(lambda: self.svc("ALTextToSpeech").stopAll())
         self._stop_timeline()
@@ -1000,6 +1004,7 @@ class Robot(object):
         refused until /wake_up or /prepare clears the halt.
         """
         self.halted = True
+        self.stops += 1
         self._cancel_awareness_resume()
         self._tracking_held = False  # stays off; /prepare or /awareness turns it back on
         motion = self.svc("ALMotion")

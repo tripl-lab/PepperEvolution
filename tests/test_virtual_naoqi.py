@@ -226,7 +226,9 @@ class TestTimelinesAndChirp:
 
         await client.prepare()
         await client.set_awareness(True)
-        result = await client.play_timeline(["HeadYaw", "HeadPitch"], [[1.0, 2.0], [1.0, 2.0]], [[0.4, 0.0], [0.1, 0.0]])
+        result = await client.play_timeline(
+            ["HeadYaw", "HeadPitch"], [[1.0, 2.0], [1.0, 2.0]], [[0.4, 0.0], [0.1, 0.0]]
+        )
         assert result["completed"] is True
         status = await client.status()
         assert status.get("awareness") is True  # held off for the timeline, reported as on (held, not disabled)
@@ -240,3 +242,18 @@ class TestTimelinesAndChirp:
     async def test_sync_chirp(self, client):
         result = await client.sync_chirp()
         assert result["seconds"] == 0.6 and result["played_s"] > 0.3
+
+    async def test_stops_are_counted_and_a_stop_cuts_a_drive(self, client):
+        """Follow me (#18): /sensors counts stops from any client, and /stop ends a moveTo in flight."""
+        before = (await client.get_sensors())["stops"]
+        assert (await client.stop())["ok"] is True
+        assert (await client.get_sensors())["stops"] == before + 1
+        if (await client.get_sensors())["obstacle"]:
+            pytest.skip("something is in front of the robot; not driving")
+        drive = asyncio.ensure_future(client.move_forward(0.4, 0.1))  # about 4 s at 0.1 m/s
+        await asyncio.sleep(1.0)
+        await client.stop()
+        result = await asyncio.wait_for(drive, 10)
+        assert result["completed"] is False and result["speed"] == 0.1
+        assert (await client.get_sensors())["stops"] == before + 2
+        await client.move_forward(-0.05)  # back roughly to where it was

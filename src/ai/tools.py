@@ -348,6 +348,28 @@ SEARCH_TOOLS: List[Dict[str, Any]] = [
 SEARCH_TOOL_NAMES = [t["name"] for t in SEARCH_TOOLS]
 
 
+FOLLOW_TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "follow_person",
+        "description": "Follow the person in front of you as they walk (#18), only when they have just asked you to "
+        "follow them ('follow me', 'come with me'). Slow (0.3 m/s), keeps about a metre away, and ends by itself "
+        "when they stand near you for 8 seconds, when you lose sight of them for two seconds, on 'stop', a head "
+        "touch or the time limit. It returns when the follow ends, with why.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "seconds": {
+                    "type": "number",
+                    "description": "How long to follow at most, 10 to 90 seconds (default 90).",
+                },
+            },
+        },
+    },
+]
+
+FOLLOW_TOOL_NAMES = [t["name"] for t in FOLLOW_TOOLS]
+
+
 def library_tools(favourites: List[str]) -> List[Dict[str, Any]]:
     """#40: play_animation over the whole library, and browse_animations."""
     return [

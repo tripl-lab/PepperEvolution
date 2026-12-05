@@ -19,6 +19,25 @@ default.
   records carry the second-best window (`high2`).
 - **Voice ID naming a student as the tester (#39): measured, not changed.** No rule on the scores separates them
   (docs/MEMORY.md, "Identity").
+- **Follow me (#18, `FOLLOW_ME`, off by default).** Asked for on the robot on 2026-10-01 ("can you follow me back
+  into my office?").
+  - The mind's `follow_person` tool (`src/ai/follow.py`) follows the person in front, and returns when the follow
+    ends, with why. It starts only when the person's own words in that turn ask for it ("follow me", "come with
+    me"), checked in code: never in a sensor, greeting or initiative turn, never on "don't follow me".
+  - The host steers, in short steps: about every 0.25 s it reads `/sensors`, then turns to face the person or
+    drives up to 0.4 m at 0.3 m/s, leaving at least 1.0 m by their distance and the front sonar. A drive is cut if
+    they come within 0.8 m. Each step goes through the ordinary `/move/turn` and `/move/forward`, so the sonar
+    guard and NAOqi's collision protection apply to each one. `ALTracker`'s Move mode was not used; the reasons are
+    in docs/ROADMAP.md, Milestone 3.
+  - It ends at once on "stop" (by voice, `robot.stop()`, or `/stop` from any client), an emergency stop, a head
+    touch, a bumper, the person unseen for over 2 s, a step cut short or refused, 8 s with the person standing
+    within reach, or 90 s.
+  - Bridge: `/sensors` carries `stops`, a count of `/stop`, `/emergency_stop` and halts, so the host sees a stop
+    from another client even between steps. Needs a plain `deploy.py`.
+  - Tested offline (every stop condition, against a simulated base and person) and on the virtual Pepper, with a
+    pretend person written into ALMemory. There, someone walking away and to the side was followed in 0.4 m steps
+    at 0.3 m/s and the follow ended "arrived" 1.0 m from them; a `/stop` from another client, both mid-drive and
+    while waiting, ended it, and so did a head touch. Not yet on the robot (docs/HANDOFF.md).
 - **Errors on the chest, and a thinking gesture (#1, both off by default).**
   - `CHEST_ERRORS`: the chest LED turns red after a turn that failed and off after the next turn that worked. A turn
     fails when the mind's call fails, or when Pepper says it lost its train of thought or got carried away.

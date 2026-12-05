@@ -79,6 +79,12 @@ class FakeBridgeClient:
         self.map_localizing = False
         self.map_pose = [0.0, 0.0, 0.0]  # x, y (metres), theta (degrees) in the map
         self.fail_next: Optional[str] = None
+        self.people: List[Dict[str, Any]] = [{"id": 42, "distance": 1.5, "yaw": 0.0, "looking": True}]  # in /sensors
+        self.touch: Dict[str, bool] = {
+            k: False for k in ("head_front", "head_middle", "head_rear", "hand_left", "hand_right")
+        }
+        self.sonar: Dict[str, Optional[float]] = {"front": 1.8, "back": 2.4}
+        self.stops = 0  # /stop, /emergency_stop so far (bridge 0.8)
 
     # -- plumbing -----------------------------------------------------------
 
@@ -110,12 +116,14 @@ class FakeBridgeClient:
             "ok": True,
             "battery": self.state["battery"],
             "charging": self.state["charging"],
-            "touch": {k: False for k in ("head_front", "head_middle", "head_rear", "hand_left", "hand_right")},
+            "touch": dict(self.touch),
             "bumpers": {"front_left": False, "front_right": False, "back": False},
-            "sonar": {"front": 1.8, "back": 2.4},
-            "obstacle": False,
-            "people_count": 1,
-            "people_ids": [42],
+            "sonar": dict(self.sonar),
+            "obstacle": any(d is not None and d < 0.45 for d in self.sonar.values()),
+            "people_count": len(self.people),
+            "people_ids": [p.get("id") for p in self.people],
+            "people": [dict(p) for p in self.people],
+            "stops": self.stops,
             "timestamp": time.time(),
         }
 
@@ -245,9 +253,11 @@ class FakeBridgeClient:
         return {"ok": True, **self.FAKE_MAP, "data": base64.b64encode(self._fake_map_pixels()).decode("ascii")}
 
     async def stop(self) -> Dict[str, Any]:
+        self.stops += 1
         return self._record("stop")
 
     async def emergency_stop(self) -> Dict[str, Any]:
+        self.stops += 1
         self.state["awake"] = False
         self.state["posture"] = "Crouch"
         return self._record("emergency_stop", resting=True)

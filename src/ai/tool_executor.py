@@ -18,6 +18,7 @@ from loguru import logger
 from ..perception.geometry import CHEST_BELOW_EYES, photo_direction
 from ..pepper.robot import PepperRobot, Photo
 from ..world.frames import clock_bearing, wrap_deg
+from .follow import explicit_request
 from .tools import EYE_COLORS, KNOWN_ANIMATIONS, MAP_TOOL_NAMES, MEMORY_TOOL_NAMES, POSTURES
 
 
@@ -92,6 +93,8 @@ class ToolExecutor:
         self.world = world  # WorldModel: where the person is, for point_at
         self.navigator: Optional[Any] = None  # src/navigation Navigator, with a map (MAP; #36)
         self.searcher: Optional[Any] = None  # src/ai/search.py PersonSearch (PERSON_SEARCH; #39)
+        self.follower: Optional[Any] = None  # src/ai/follow.py Follower (FOLLOW_ME; #18)
+        self.turn_request: Tuple[Optional[str], Optional[str]] = (None, None)  # (source, words) of the turn running
         self.library: Optional[Any] = None  # src/ai/animations.py AnimationLibrary (ANIMATION_LIBRARY; #40)
         self.logger = logger.bind(module="ToolExecutor")
         self._already: Optional[Any] = None  # (tool name, task) started by the command router this turn
@@ -221,6 +224,26 @@ class ToolExecutor:
             return ToolOutcome.failure("Give clock as a whole hour from 1 to 12, or yaw in degrees.")
         return ToolOutcome(True, await self.searcher.run(bearing))
 
+    async def _follow_person(self, inp: Dict[str, Any]) -> ToolOutcome:
+        """#18: follow the person in front (src/ai/follow.py), only when their own words this turn asked for it."""
+        if self.follower is None:
+            return ToolOutcome.failure("Following is switched off here.")
+        if self.robot.halted:
+            return self.halted_outcome()
+        source, words = self.turn_request
+        if not explicit_request(source, words):
+            return ToolOutcome.failure(
+                "You follow someone only when their own words this turn ask you to ('follow me', 'come with me'), "
+                "never on your own initiative. Do not follow; if they want it, they can ask."
+            )
+        seconds = inp.get("seconds")
+        try:
+            seconds = float(seconds) if seconds is not None else None
+        except (TypeError, ValueError):
+            return ToolOutcome.failure("seconds must be a number from 10 to 90.")
+        result = await self.follower.run(seconds)
+        return ToolOutcome(bool(result.get("followed")), result)
+
     async def _look_at(self, inp: Dict[str, Any]) -> ToolOutcome:
         """#6: turn the head to a spot in the last photo."""
         spot = self._photo_spot(inp)
@@ -330,6 +353,9 @@ class ToolExecutor:
 
         if name == "find_person":
             return await self._find_person(inp)
+
+        if name == "follow_person":
+            return await self._follow_person(inp)
 
         if name == "look_at":
             return await self._look_at(inp)

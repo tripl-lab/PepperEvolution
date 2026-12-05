@@ -137,6 +137,7 @@ def mock_robot(mock_connection):
     robot.photo_record_dir = None
     robot.holding_pose = 0
     robot.halted = False
+    robot.stops = 0
     robot.direct_commands_running = 0
     robot.photo_resolution = 2
     robot.last_prepare = {}

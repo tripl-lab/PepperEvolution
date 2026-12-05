@@ -37,11 +37,13 @@ Optional. Start the bridge with `--api-key=SECRET`; clients must then send `X-AP
  "sonar": {"front": 1.23, "back": 2.01}, "obstacle": false,
  "people_count": 1, "people_ids": [7],
  "people": [{"id": 7, "distance": 1.07, "looking": true, "zone": 1, "present_for": 12, "yaw": 12.3, "pitch": -8.1}],
- "pose": [0.12, -0.03, 1.5708],
+ "pose": [0.12, -0.03, 1.5708], "stops": 0,
  "sonar_ok": true, "people_ok": true, "timestamp": 1757000000.0}
 ```
 
 `pose` (from 0.6) is Pepper's position and heading in NAOqi's odometry frame (`ALMotion.getRobotPosition(True)`, FRAME_WORLD): `[x, y, theta]` in metres and radians, theta positive to the left like `/move/turn`. The frame is fixed from NAOqi's start-up and integrated from wheel odometry, so it drifts slowly and resets when NAOqi restarts. The host keeps people it has seen in this frame, so their directions stay true while Pepper turns (`docs/MEMORY.md`). `yaw`/`pitch` per person are the head angles that would face them, in the body frame (left and down positive).
+
+`stops` (from 0.8) counts the `/stop`, `/emergency_stop` and shutdown halts since the bridge started. A host routine that drives in steps (follow me, #18) notes it at the start and ends as soon as it grows by a stop it did not send itself, so a stop from any client (the web UI, a script) ends the routine even while it is waiting between moves.
 
 Sonar values are metres from Pepper's front/back ultrasonic sensors (`Device/SubDeviceList/Platform/{Front,Back}/Sonar/Sensor/Value`); a raw 0.0 (no measurement published yet, or no hardware) is reported as `null` and never counts as an obstacle. `obstacle` is true when either is under 0.45 m. The bridge subscribes to `ALSonar` and `ALPeoplePerception` itself (they only publish while subscribed, and Autonomous Life stops them when disabled); `sonar_ok`/`people_ok` report whether those subscriptions are in place, and they are renewed on every NAOqi reconnect.
 

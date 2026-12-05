@@ -147,6 +147,7 @@ class Settings:
     ai_api_key_file: str = ""  # a file holding the key for OLLAMA_URL, for a hosted service (docs/DATA_FLOWS.md)
     look_around: bool = False
     person_search: bool = False
+    follow_me: bool = False
     sync_chirp: bool = False
     animation_library: bool = False
     choregraphe_library: str = DEFAULT_LIBRARY
@@ -233,6 +234,7 @@ class Settings:
             voice_glances=env_bool("VOICE_GLANCES", False),
             look_around=env_bool("LOOK_AROUND", False),
             person_search=env_bool("PERSON_SEARCH", False),
+            follow_me=env_bool("FOLLOW_ME", False),
             sync_chirp=env_bool("SYNC_CHIRP", False),
             animation_library=env_bool("ANIMATION_LIBRARY", False),
             choregraphe_library=os.getenv("CHOREGRAPHE_LIBRARY") or DEFAULT_LIBRARY,
@@ -469,6 +471,9 @@ class PepperEvolution:
         # looks, then sweeps on
         if s.person_search:
             self.ai_manager.use_search()
+        # FOLLOW_ME (#18): follow_person follows the person in front, slowly, only when they ask (docs/SAFETY.md)
+        if s.follow_me:
+            self.ai_manager.use_follow()
         if self.decider is not None:
             models = [ADDRESSEE_MODEL] + ([VISION_MODEL] if self.vision is not None else [])
             if self.recorder is not None:  # which server and model builds judged this session

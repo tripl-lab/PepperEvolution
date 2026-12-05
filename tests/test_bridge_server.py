@@ -338,6 +338,16 @@ class TestRobotFacade:
         ]
         assert data["bumpers"]["back"] is False
 
+    def test_stops_are_counted_in_sensors(self, robot):
+        """Follow me (#18): a /stop from any client is seen by a host routine that reads /sensors, even between
+        moves."""
+        assert robot.sensors()["stops"] == 0
+        robot.stop()
+        robot.halt()
+        assert robot.sensors()["stops"] == 2
+        robot.emergency_stop()
+        assert robot.sensors()["stops"] == 3
+
     def test_head_direction_to_face_a_person(self, bridge):
         assert bridge.head_direction([2.0, 0.0, 0.35]) == {"yaw": 0.0, "pitch": -0.0}
         assert bridge.head_direction([1.0, -1.0, 0.35])["yaw"] == -45.0  # to Pepper's right

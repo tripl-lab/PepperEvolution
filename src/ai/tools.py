@@ -317,3 +317,32 @@ MAP_TOOLS: List[Dict[str, Any]] = [
     },
 ]
 MAP_TOOL_NAMES = [t["name"] for t in MAP_TOOLS]
+
+
+SEARCH_TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "find_person",
+        "description": "Look for someone you cannot see, as one movement (#39): your body turns towards where their "
+        "voice came from (or a direction you give), head straight, then you look with the camera, to either side, and "
+        "on round up to a full circle. It stops at the first person seen and turns you to face them. It never drives.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "yaw": {
+                    "type": "number",
+                    "description": "Where to look first, degrees from where your body points now, left positive. "
+                    "Leave out to use the voice you are answering.",
+                },
+                "clock": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12,
+                    "description": "Where to look first as a clock position (12 ahead, 3 right, 9 left), when the "
+                    "person said one.",
+                },
+            },
+        },
+    },
+]
+
+SEARCH_TOOL_NAMES = [t["name"] for t in SEARCH_TOOLS]

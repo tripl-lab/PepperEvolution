@@ -103,3 +103,8 @@ def clock_hour(bearing_deg: float) -> int:
     o'clock", 2026-12-04, #39)."""
     hour = round(-bearing_deg / 30.0) % 12
     return 12 if hour == 0 else int(hour)
+
+
+def clock_bearing(hour: int) -> float:
+    """The body-frame bearing of a clock position: 12 ahead (0), 3 right (-90), 9 left (90), 6 behind (180)."""
+    return round(wrap_deg(-30.0 * (hour % 12)), 6)

@@ -40,10 +40,11 @@ from ..orchestra.engines import for_model as engine_for_model
 from ..orchestra import route
 from ..orchestra.ledger import OutcomeWatch, TurnIds, digest
 from ..orchestra.route import GateSituation, Thresholds, accept_route, decide_turn, gate_verdicts
-from .models import CLOSING, ERROR_TEXT, MAP_PROMPT, MEMORY_PROMPT, SYSTEM_PROMPT, AIProvider, AIResponse
+from .models import CLOSING, ERROR_TEXT, MAP_PROMPT, MEMORY_PROMPT, SEARCH_PROMPT, SYSTEM_PROMPT, AIProvider, AIResponse
 from .speech import SpeechStreamer, looks_like_tool_xml, strip_animation_tags, strip_tool_xml
 from .tool_executor import ToolExecutor
-from .tools import MAP_TOOLS, MEMORY_TOOLS, TOOLS
+from .search import PersonSearch
+from .tools import MAP_TOOLS, MEMORY_TOOLS, SEARCH_TOOLS, TOOLS
 
 ResponseCallback = Callable[[Dict[str, Any]], Awaitable[None]]
 PartialCallback = Callable[[str], Awaitable[None]]
@@ -850,6 +851,7 @@ class AIManager:
         if voice is None:
             return ""
         tier = voice_tier(voice)
+        self.world.last_voice = {"heading": voice["heading"], "tier": tier, "at": heard_at}
         self.world.attach_voice(voice["heading"], rough=tier != CLEAR)  # a heard-only person only on CLEAR
         rec["voice"] = {k: voice[k] for k in ("bearing", "sounds", "spread")}
         rec["voice"]["tier"] = tier
@@ -860,18 +862,26 @@ class AIManager:
         side = "left" if bearing > 0 else "right"
         hour = clock_hour(bearing)
         turn = degrees if bearing > 0 else -degrees
-        where = f"your {hour} o'clock, about {degrees}° to your {side} of where your body points now (turn {turn} to face it)"
+        where = (
+            f"your {hour} o'clock, about {degrees}° to your {side} of where your body points now "
+            f"(turn {turn} to face it)"
+        )
         if tier == CLEAR:
             return (
                 f"The voice you are answering came from {where}. Directions this clear were right to within about 20° "
-                "most of the time: if you are asked to face, find or come to the speaker, turn that way first, then "
-                "look to make sure it is them."
+                "most of the time: if you are asked to face, find or come to the speaker, "
+                + (
+                    "call find_person, which turns that way and looks."
+                    if self.executor.searcher is not None
+                    else "turn that way first, then look to make sure it is them."
+                )
             )
         if tier == LIKELY:
             return (
                 f"The voice you are answering probably came from {where}, from only a few sounds. If you are asked to "
-                "face or find the speaker and do not see them, turn that way and look; only drive towards them once "
-                "you see them."
+                "face or find the speaker and do not see them, "
+                + ("call find_person" if self.executor.searcher is not None else "turn that way and look")
+                + "; only drive towards them once you see them."
             )
         # a single located sound is often 40-56° off (#31); offering "turn -45" made the mind act on it (2026-11-05)
         return (
@@ -901,6 +911,42 @@ class AIManager:
         self.executor.navigator = navigator
         self.tools = self.tools + MAP_TOOLS
         self.system_prompt = self.system_prompt.replace(CLOSING, MAP_PROMPT + CLOSING)
+
+    def use_search(self):
+        """PERSON_SEARCH (#39): the find_person tool and its instructions. Called once at start-up, before the first
+        turn, so the cached prompt never changes mid-session."""
+        self.executor.searcher = PersonSearch(
+            self.robot,
+            self.world,
+            pause_tracking=self._pause_tracking,
+            resume_tracking=self._resume_tracking,
+            should_stop=lambda: self._abort or bool(self.robot.halted),
+            pitch=self._look_pitch,
+            faces_seen=lambda since: self.faces_seen(since) if self.faces_seen is not None else [],
+            clock=self._clock,
+            event=self._event,
+        )
+        self.tools = self.tools + SEARCH_TOOLS
+        self.system_prompt = self.system_prompt.replace(CLOSING, SEARCH_PROMPT + CLOSING)
+
+    async def _pause_tracking(self) -> bool:
+        """Face tracking off for a search (it would pull the head away); True when it was on."""
+        if not self.face_tracking or self._tracking_off:
+            return False
+        await self.robot.set_awareness(False)
+        return True
+
+    async def _resume_tracking(self):
+        try:
+            await self.robot.set_awareness(
+                True, tracking_mode="Head", engagement_mode="SemiEngaged", stimuli=self.TRACKING_STIMULI
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.logger.debug(f"Could not resume face tracking: {exc}")
+
+    def _look_pitch(self) -> float:
+        """Head pitch for looking for people."""
+        return self.NEUTRAL_HEAD[1]
 
     def in_conversation(self, within: float = 60.0) -> bool:
         """Someone talked with Pepper in the last ``within`` seconds (the camera stays open to find them, #24)."""

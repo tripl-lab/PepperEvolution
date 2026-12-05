@@ -152,6 +152,9 @@ class WorldModel:
         self._measured_once = False
         self._moving = 0  # commanded moves in flight (no "moved unexpectedly" while they run)
         self.sounds: Deque[Tuple[float, float, float]] = deque(maxlen=SOUNDS_KEPT)  # (time, heading, confidence)
+        # the latest voice reading (#39): {"heading" (absolute, radians), "tier", "at"}, for a search that may start
+        # after the body has turned
+        self.last_voice: Optional[Dict[str, Any]] = None
         self.scene: Optional[Tuple[float, Dict[str, Any]]] = None  # the latest scene note (#11): (time, data)
         self.known: Dict[int, KnownPerson] = {}  # enrolled people recognised lately, by person id
         self.most_people = 0  # the most people in view at once since start-up (session episode)

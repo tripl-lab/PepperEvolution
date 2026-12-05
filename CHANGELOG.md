@@ -10,6 +10,16 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **Finding people as one routine (#39, `PERSON_SEARCH`, off by default).** The mind's `find_person` tool
+  (`src/ai/search.py`) replaces improvised turning and looking:
+  - The body turns towards the voice (clear or likely direction) or a clock position the person gave, with the head
+    straight so the two stay together. It looks for 1.6 s, then 40° to either side, then sweeps on round with body
+    headings 120° apart, up to one full circle. It stops at the first person seen and turns to face them.
+  - It never drives. Face tracking is paused for it and resumed after; "stop" ends it.
+  - People seen are read from the tracks in the odometry frame, so a report from before a turn turns with Pepper.
+  - Replayed on the 46 voice turns of 2026-12-04 with known truth: the speaker was in view at the first stop for 10
+    of 12 clear and 9 of 12 likely readings, and by the third stop for 34 of 46 overall, with one body turn at the
+    median. On that day the mind needed four turns for someone behind it.
 - **Safer upgrades of the decision models.** After an Ollama upgrade refused the stored models (2026-11-16):
   - The client keeps the server's own reason for a failure.
   - The first warm-up records the server version and model digests in `session.json` (`decide`), and says loudly when the models don't work.

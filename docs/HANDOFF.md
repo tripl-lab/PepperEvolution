@@ -394,7 +394,7 @@ About 22 minutes in a classroom: the tester, plus a group of students who agreed
 
 **Next round of fixes**
 1. **Done (code, not yet on the robot):** trust tiers for voice direction, given to the mind as clock directions, and a sound window starting 1.0 s before the reported speech (27 clear readings instead of 18 that day, equally accurate). Clear (3+ sounds within 15°): turn when asked to face, find or come, then look. Likely (2+ within 30°): turn to look when asked, but no heard-only person and no driving until seen. Rough: unchanged. Check on the robot: "I'm at your three o'clock" and "turn to me" from beside or behind, with nobody in view.
-2. The automatic search routine: audio, then a turn with head and body together, then camera confirmation, then sweep on.
+2. **Done (code, not yet on the robot; `PERSON_SEARCH`, off):** the search routine, as the mind's `find_person` tool (`src/ai/search.py`). The body turns towards a clear or likely voice, or a clock position the person gave, head straight; it looks, then 40° to either side, then sweeps on with body headings 120° apart, up to one circle; it faces the first person seen and never drives. Replayed on 2026-12-04: first stop for 10/12 clear and 9/12 likely readings. Check on the robot, with the tester present: "turn to me" from behind Pepper and from its 3 o'clock with nobody in view; "I'm at your 9 o'clock, find me"; "stop" mid-search; that face tracking comes back afterwards and the head never leads the body.
 3. One room model given to the mind as clock directions.
 4. Head pitch for seated people.
 5. A sync chirp at session start and end (#39).

@@ -17,6 +17,7 @@ from loguru import logger
 
 from ..perception.geometry import CHEST_BELOW_EYES, photo_direction
 from ..pepper.robot import PepperRobot, Photo
+from ..world.frames import clock_bearing, wrap_deg
 from .tools import EYE_COLORS, KNOWN_ANIMATIONS, MAP_TOOL_NAMES, MEMORY_TOOL_NAMES, POSTURES
 
 
@@ -87,6 +88,7 @@ class ToolExecutor:
         self.memory = memory  # src/memory Memory, when long-term memory is on (MEMORY_DIR)
         self.world = world  # WorldModel: where the person is, for point_at
         self.navigator: Optional[Any] = None  # src/navigation Navigator, with a map (MAP; #36)
+        self.searcher: Optional[Any] = None  # src/ai/search.py PersonSearch (PERSON_SEARCH; #39)
         self.logger = logger.bind(module="ToolExecutor")
         self._already: Optional[Any] = None  # (tool name, task) started by the command router this turn
 
@@ -150,6 +152,23 @@ class ToolExecutor:
         if age > self.PHOTO_STALE:
             notes.append(f"That photo is {int(age)} s old; things may have moved since.")
         return yaw, pitch, notes
+
+    async def _find_person(self, inp: Dict[str, Any]) -> ToolOutcome:
+        """#39: the search routine (src/ai/search.py): turn towards the voice or a given direction, look, sweep on."""
+        if self.searcher is None:
+            return ToolOutcome.failure("Searching is switched off here; turn and look yourself.")
+        bearing: Optional[float] = None
+        try:
+            if inp.get("clock") is not None:
+                hour = int(inp["clock"])
+                if not 1 <= hour <= 12:
+                    raise ValueError
+                bearing = clock_bearing(hour)
+            elif inp.get("yaw") is not None:
+                bearing = round(wrap_deg(float(inp["yaw"])), 1)
+        except (TypeError, ValueError):
+            return ToolOutcome.failure("Give clock as a whole hour from 1 to 12, or yaw in degrees.")
+        return ToolOutcome(True, await self.searcher.run(bearing))
 
     async def _look_at(self, inp: Dict[str, Any]) -> ToolOutcome:
         """#6: turn the head to a spot in the last photo."""
@@ -257,6 +276,9 @@ class ToolExecutor:
 
         if name in MAP_TOOL_NAMES:
             return await self._map_tool(name, inp)
+
+        if name == "find_person":
+            return await self._find_person(inp)
 
         if name == "look_at":
             return await self._look_at(inp)

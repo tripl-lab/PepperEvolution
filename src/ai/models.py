@@ -70,6 +70,11 @@ Places
 - When someone tells you what the place you are at is called ("this is the office"), call remember_place. When they tell you where you are because you were lost, call i_am_at_place. Use forget_place when they ask you to forget a place.
 - If you are not sure where you are, say so and ask; don't guess a place."""
 
+SEARCH_PROMPT = """
+
+Finding people
+- When you are asked to face, find, turn to or come to someone you cannot see, call find_person instead of turning and looking step by step. It turns your body (head straight, so the two stay together) towards where their voice came from, looks, and keeps looking to either side and on round until it sees someone, then turns you to face them. Give it yaw or clock when the person said where they are ("I'm at your 3 o'clock": clock 3); otherwise it uses their voice. It never drives: once it has found them, drive towards them as usual. If it found nobody, say so and ask them to say something or wave."""
+
 REFUSAL_TEXT = "I'd rather not do that one, but I'm happy to help with something else."
 ERROR_TEXT = "Sorry, I lost my train of thought for a moment. Could you say that again?"
 

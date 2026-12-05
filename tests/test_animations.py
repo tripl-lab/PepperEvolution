@@ -126,6 +126,7 @@ class TestTool:
         robot.play_animation = AsyncMock(return_value={})
         robot.animations = []
         robot.state = MagicMock(posture="Stand")
+        robot.refresh_state = AsyncMock()
         ex = ToolExecutor(robot, world=WorldModel())
         ex.library = AnimationLibrary(["animations/Stand/Gestures/Hey_1"], load_timelines(library_root))
         return ex
@@ -151,8 +152,10 @@ class TestTool:
         assert not outcome.ok and "standing" in outcome.data["error"]
 
     async def test_unknown_posture_is_not_refused(self, executor):
-        executor.robot.state.posture = "unknown"
-        assert (await executor.execute("play_animation", {"name": "Disco"})).ok
+        for posture in ("unknown", "Unknown", "StandInit"):
+            executor.robot.state.posture = posture
+            assert (await executor.execute("play_animation", {"name": "Disco"})).ok, posture
+        executor.robot.refresh_state.assert_awaited()  # the posture is fresh, not from the 10 s loop
 
     async def test_every_advertised_gesture_still_plays(self, executor):
         from src.ai.tools import KNOWN_ANIMATIONS

@@ -80,7 +80,7 @@ def _photo_direction(yaw: Optional[float]) -> str:
 POINT_REACH = 100.0  # degrees either side: further back an arm cannot point (the bridge clamps there too)
 
 
-STANDING = ("Stand", "StandInit", "StandZero")  # NAOqi posture families for standing
+STANDING = ("stand", "standinit", "standzero", "standing")  # NAOqi postures and the posture family, lower case
 
 
 class ToolExecutor:
@@ -172,8 +172,8 @@ class ToolExecutor:
             return ToolOutcome(True, {"animation": found, "meaning": KNOWN_ANIMATIONS.get(found)})
         timeline = found
         if self.library.needs_room(timeline):
-            posture = str(getattr(getattr(self.robot, "state", None), "posture", None) or "unknown")
-            if posture not in STANDING and posture != "unknown":  # refreshed from /status; unknown is not refused
+            posture = await self._posture_now()
+            if posture.lower() not in STANDING + ("unknown",):  # NAOqi says "Unknown" between postures: not refused
                 return ToolOutcome.failure(f"{timeline.name} needs you standing (you are in {posture}); stand first.")
             close = self._closest_person()
             if close is not None and close < self.REACH:
@@ -187,6 +187,17 @@ class ToolExecutor:
             return ToolOutcome.failure("The animation was stopped before the end.", **data)
         data["note"] = "Movements only: Choregraphe's sounds, lights and base moves for it are not played."
         return ToolOutcome(True, data)
+
+    async def _posture_now(self) -> str:
+        """The posture from a fresh /status (the state loop refreshes only every 10 s; at start-up it can still say
+        Crouch from before /prepare woke Pepper)."""
+        refresh = getattr(self.robot, "refresh_state", None)
+        if refresh is not None:
+            try:
+                await refresh()
+            except Exception as exc:  # noqa: BLE001 - fall back to the last known posture
+                self.logger.debug(f"Could not refresh the posture: {exc}")
+        return str(getattr(getattr(self.robot, "state", None), "posture", None) or "unknown")
 
     def _closest_person(self) -> Optional[float]:
         people = getattr(self.world, "people", None) or []

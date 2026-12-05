@@ -1717,5 +1717,12 @@ class TestTimeline:
         assert ("killTasksUsingResources", (["LShoulderPitch"],)) in calls(robot, "ALMotion")
         assert future.cancelled and robot._timeline is None
 
+    def test_head_keys_hold_face_tracking(self, robot):
+        awareness = robot.session.service("ALBasicAwareness")
+        awareness._respond = lambda method, args: {"isEnabled": True}.get(method)  # tracking on
+        robot.play_timeline(["HeadYaw"], [[1.0, 2.0]], [[0.1, 0.2]])
+        assert ("setEnabled", (False,)) in calls(robot, "ALBasicAwareness")
+        robot._cancel_awareness_resume()
+
     def test_other_behaviours_are_listed_too(self, robot):
         assert "behaviors" in robot.list_animations()

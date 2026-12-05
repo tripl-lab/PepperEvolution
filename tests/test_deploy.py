@@ -391,3 +391,43 @@ class TestStalePidFiles:
         deploy.stop_bridge(client)
         joined = "\n".join(client.commands)
         assert "xargs -r kill" not in joined and joined.count("/proc/$pid/cmdline") >= 3
+
+
+class TestPidSnippetsInAShell:
+    """The commands deploy.py sends, run by a real shell against temporary PID files (#35)."""
+
+    def _sh(self, cmd):
+        import subprocess
+
+        return subprocess.run(["/bin/sh", "-c", cmd], capture_output=True, text=True, timeout=10).returncode
+
+    def test_watchdog_running_and_kill_if(self, deploy, tmp_path, monkeypatch):
+        import subprocess
+
+        pid_file = tmp_path / "watchdog.pid"
+        monkeypatch.setattr(deploy, "WATCHDOG_PID", str(pid_file))
+        commands = []
+
+        def run_cmd(client, cmd, check=True):
+            commands.append(cmd)
+            return "", "", self._sh(cmd)
+
+        monkeypatch.setattr(deploy, "run_cmd", run_cmd)
+        other = subprocess.Popen(["sleep", "30"])
+        script = tmp_path / "watchdog.sh"
+        script.write_text("sleep 30\n")
+        watchdog = subprocess.Popen(["/bin/sh", str(script)])
+        try:
+            pid_file.write_text(f"{other.pid}\n")  # stale: someone else's process
+            assert deploy.watchdog_running(None) is False
+            self._sh(deploy._kill_if(str(pid_file), "watchdog\\.sh"))
+            assert other.poll() is None  # not killed
+            pid_file.write_text(f"{watchdog.pid}\n")
+            assert deploy.watchdog_running(None) is True
+            self._sh(deploy._kill_if(str(pid_file), "watchdog\\.sh"))
+            watchdog.wait(timeout=5)  # killed
+            pid_file.unlink()
+            assert deploy.watchdog_running(None) is False
+        finally:
+            other.kill()
+            watchdog.kill()

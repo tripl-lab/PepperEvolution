@@ -1476,6 +1476,9 @@ class Robot(object):
             raise RuntimeError("robot is halted")
         motion = self.svc("ALMotion")
         self._ensure_awake(motion)
+        if any(n.startswith("Head") for n in names):
+            # face tracking would pull the head back to a face mid-dance (it did so on the robot after /move/head)
+            self._hold_tracking(duration + 1.0)
         started = time.time()
         self._animations += 1
         try:

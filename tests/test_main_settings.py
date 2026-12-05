@@ -165,3 +165,48 @@ class TestBuildProvider:
         s = settings_with(monkeypatch, AI_MODEL="llama-3")
         with pytest.raises(ValueError, match="Unsupported"):
             main.build_provider(s)
+
+
+class TestSyncChirp:
+    """SYNC_CHIRP (#39): the chirp's host time goes into events.jsonl; an old bridge only costs a warning."""
+
+    def _app(self, monkeypatch, robot):
+        from unittest.mock import MagicMock
+
+        app = object.__new__(main.PepperEvolution)
+        app.settings = settings_with(monkeypatch, SYNC_CHIRP="true")
+        app.recorder = MagicMock()
+        app.robot = robot
+        app.logger = MagicMock()
+        return app
+
+    async def test_records_when_it_played(self, monkeypatch):
+        from unittest.mock import AsyncMock, MagicMock
+
+        robot = MagicMock()
+        robot.sync_chirp = AsyncMock(return_value={"started_at": 5.0, "lead_s": 0.02, "played_s": 0.6, "seconds": 0.6})
+        app = self._app(monkeypatch, robot)
+        await app._sync_chirp("start")
+        kind, data = app.recorder.record_event.call_args.args[0], app.recorder.record_event.call_args.kwargs
+        assert kind == "sync_chirp" and data["played"] is True and data["when"] == "start"
+        assert "chirp_at" in data and data["uncertainty_s"] >= 0
+
+    async def test_an_old_bridge_is_noted_not_fatal(self, monkeypatch):
+        from unittest.mock import AsyncMock, MagicMock
+
+        robot = MagicMock()
+        robot.sync_chirp = AsyncMock(side_effect=RuntimeError("404"))
+        app = self._app(monkeypatch, robot)
+        await app._sync_chirp("end")
+        assert app.recorder.record_event.call_args.kwargs["played"] is False
+
+    async def test_off_by_default(self, monkeypatch):
+        from unittest.mock import AsyncMock, MagicMock
+
+        robot = MagicMock()
+        robot.sync_chirp = AsyncMock()
+        app = self._app(monkeypatch, robot)
+        monkeypatch.delenv("SYNC_CHIRP", raising=False)
+        app.settings = main.Settings.from_env()
+        await app._sync_chirp("start")
+        robot.sync_chirp.assert_not_awaited()

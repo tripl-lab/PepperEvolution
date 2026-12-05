@@ -435,6 +435,10 @@ class PepperRobot:
     async def play_animation(self, name: str) -> Dict[str, Any]:
         return await self.bridge.play_animation(name)
 
+    async def sync_chirp(self) -> Dict[str, Any]:
+        """A short rising sweep from the speaker, to line up an external camera's recording (#39)."""
+        return await self.bridge.sync_chirp()
+
     async def set_eye_color(self, color: str) -> Dict[str, Any]:
         result = await self.bridge.set_eye_leds(color=color)
         self.last_eye_color = color

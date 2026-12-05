@@ -185,6 +185,10 @@ class TestBridgeEndToEnd:
         assert (await client.tablet_text("Hi there", title="Test"))["shown"] is True
         assert (await client.tablet_hide())["ok"] is True
 
+    async def test_sync_chirp(self, client):
+        result = await client.sync_chirp()  # under the robot's Python 2.7, with the fake NAOqi
+        assert result["seconds"] == 0.6 and result["lead_s"] >= 0 and "started_at" in result
+
     async def test_errors_are_json(self, client):
         with pytest.raises(BridgeError, match="unknown posture"):
             await client.set_posture("Handstand")

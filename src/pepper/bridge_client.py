@@ -319,6 +319,10 @@ class BridgeClient:
     async def play_animation(self, name: str) -> Dict[str, Any]:
         return await self._post("/animation", json={"name": name}, timeout=self.action_timeout)
 
+    async def sync_chirp(self) -> Dict[str, Any]:
+        """Play the sync chirp (#39; bridge 0.8.0 from 2026-12-05 on: older ones answer 404)."""
+        return await self._post("/sync/chirp", timeout=10)
+
     async def list_animations(self) -> List[str]:
         data = await self._get("/animations")
         return list(data.get("animations", []))

@@ -337,6 +337,10 @@ class FakeBridgeClient:
         await asyncio.sleep(0.3)
         return result
 
+    async def sync_chirp(self) -> Dict[str, Any]:
+        self._record("sync_chirp")
+        return {"started_at": time.time(), "lead_s": 0.01, "played_s": 0.6, "seconds": 0.6}
+
     async def list_animations(self) -> List[str]:
         from ..ai.tools import KNOWN_ANIMATIONS
 

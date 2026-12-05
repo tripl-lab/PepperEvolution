@@ -1597,3 +1597,76 @@ class TestMapFutures:
         robot._navigating(lambda: seen.append(robot._tracking_held))
         assert seen == [True] and ("setEnabled", (False,)) in awareness.calls
         robot._cancel_awareness_resume()
+
+
+# ---------------------------------------------------------------------------
+# Sync chirp (#39)
+# ---------------------------------------------------------------------------
+
+
+class TestSyncChirp:
+    def test_the_chirp_is_a_clean_sweep_that_lines_up_sharply(self, bridge):
+        import numpy as np
+
+        samples = np.array(bridge.chirp_samples(rate=16000), dtype=float)
+        assert len(samples) == int(bridge.CHIRP_SECONDS * 16000)
+        assert abs(samples[0]) < 200 and abs(samples[-1]) < 200  # faded: no click
+        assert np.max(np.abs(samples)) <= 32767 * bridge.CHIRP_LEVEL + 1
+        # found again in noise to within a millisecond: what lining up an external camera needs
+        rng = np.random.default_rng(1)
+        noise = rng.normal(0, 3000, 16000 * 4)
+        at = 16000 * 2 + 123
+        noise[at : at + len(samples)] += samples * 0.3
+        found = int(np.argmax(np.correlate(noise, samples, mode="valid")))
+        assert abs(found - at) <= 16
+
+    def test_written_as_a_stereo_wav(self, bridge, tmp_path):
+        import wave
+
+        path = str(tmp_path / "chirp.wav")
+        bridge.write_chirp(path)
+        w = wave.open(path)
+        assert w.getnchannels() == 2 and w.getframerate() == bridge.CHIRP_RATE
+        assert w.getnframes() == int(bridge.CHIRP_SECONDS * bridge.CHIRP_RATE)
+
+    def test_played_with_the_microphones_muted(self, bridge, robot, monkeypatch, tmp_path):
+        monkeypatch.setattr(bridge, "CHIRP_PATH", str(tmp_path / "chirp.wav"))
+        events = []
+
+        class Tap:
+            def speaking_begin(self):
+                events.append("mute")
+
+            def speaking_end(self):
+                events.append("unmute")
+
+        result = robot.sync_chirp(Tap())
+        names = [c[0] for c in calls(robot, "ALAudioPlayer")]
+        assert names[:2] == ["loadFile", "play"] and "unloadFile" in names
+        assert events == ["mute", "unmute"]
+        assert result["seconds"] == bridge.CHIRP_SECONDS and "started_at" in result and result["lead_s"] >= 0
+
+    def test_the_finder_uses_the_same_chirp_and_finds_it(self, bridge):
+        import numpy as np
+
+        from scripts import find_sync_chirp as finder
+
+        ours = np.array(bridge.chirp_samples(rate=finder.RATE), dtype=float) / (32767 * bridge.CHIRP_LEVEL)
+        assert len(ours) == len(finder.chirp()) and np.max(np.abs(ours - finder.chirp())) < 1e-3
+        rng = np.random.default_rng(2)
+        audio = rng.normal(0, 0.2, finder.RATE * 30)
+        for at in (finder.RATE * 3, finder.RATE * 25):
+            audio[at : at + len(ours)] += 0.1 * ours
+        found = finder.find(audio, finder.chirp(), 2)
+        assert [abs(k - at) <= 8 for (k, _), at in zip(found, (finder.RATE * 3, finder.RATE * 25))] == [True, True]
+
+    def test_the_finder_reads_a_48k_camera_track(self, bridge):
+        import numpy as np
+
+        from scripts import find_sync_chirp as finder
+
+        hi = np.array(bridge.chirp_samples(rate=48000), dtype=float)
+        audio = np.random.default_rng(3).normal(0, 2000, 48000 * 10)
+        audio[48000 * 4 : 48000 * 4 + len(hi)] += 0.3 * hi
+        found = finder.find(finder.resample(audio, 48000), finder.chirp(), 1)
+        assert abs(found[0][0] - finder.RATE * 4) <= 8

@@ -10,6 +10,15 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **A sync chirp for external cameras (#39, `SYNC_CHIRP`, off by default).** At the start and end of a recorded
+  session, Pepper's speaker plays a 0.6 s sweep from 800 to 4000 Hz (bridge: `POST /sync/chirp`, through
+  ALAudioPlayer, with the microphone stream muted so the chirp never reaches speech recognition).
+  - `events.jsonl` gets `sync_chirp` with the host time of the chirp, estimated from the request's round trip and the
+    bridge's own timings, and its uncertainty.
+  - `scripts/find_sync_chirp.py` finds the chirps in a camera's audio, gives the camera's t=0 in wall time and the
+    drift between start and end. On synthetic noise it finds the chirp to within half a millisecond.
+  - On 2026-12-04 the GoPro was lined up by matching utterance clips, to about 0.1 s; the chirp makes that one step.
+  - An older bridge answers 404: the session goes on and the event says it was not played.
 - **One room model for the mind (#39).** The "Around you" line now lists everyone remembered out of view (up to
   four, from the last two minutes), also while someone is in view, each as a clock direction from where the body
   points now, with the turn to face them, distance and age. Before, only the most recent person was given, and only

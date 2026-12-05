@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import time
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -142,6 +143,7 @@ class Settings:
     ai_api_key_file: str = ""  # a file holding the key for OLLAMA_URL, for a hosted service (docs/DATA_FLOWS.md)
     look_around: bool = False
     person_search: bool = False
+    sync_chirp: bool = False
     expectations: bool = False
     local_microphone: Optional[str] = None
     map: bool = False
@@ -223,6 +225,7 @@ class Settings:
             voice_glances=env_bool("VOICE_GLANCES", False),
             look_around=env_bool("LOOK_AROUND", False),
             person_search=env_bool("PERSON_SEARCH", False),
+            sync_chirp=env_bool("SYNC_CHIRP", False),
             expectations=env_bool("EXPECTATIONS", False),
             local_microphone=os.getenv("LOCAL_MICROPHONE", "").strip() or None,
             map=env_bool("MAP", False),
@@ -575,7 +578,43 @@ class PepperEvolution:
         self.logger.info(f"Face identification on: {len(faces.galleries())} enrolled")
         return faces
 
+    async def _sync_chirp(self, when: str):
+        """SYNC_CHIRP (#39): a chirp from Pepper's speaker at the start and end of a recorded session, so an external
+        camera's audio lines up with the session records. The event holds the host's time of the chirp, estimated
+        from the request's round trip and the bridge's own timings."""
+        if (
+            not self.settings.sync_chirp
+            or getattr(self, "recorder", None) is None
+            or getattr(self, "robot", None) is None
+        ):
+            return
+        sent = time.time()
+        try:
+            result = await asyncio.wait_for(self.robot.sync_chirp(), timeout=8)
+        except Exception as exc:  # noqa: BLE001 - an old bridge (404), or no speaker: the session goes on
+            self.logger.warning(f"Sync chirp ({when}) not played: {type(exc).__name__}: {exc}")
+            self.recorder.record_event("sync_chirp", when=when, played=False, error=str(exc)[:200])
+            return
+        back = time.time()
+        lead = float(result.get("lead_s") or 0.0)
+        played = float(result.get("played_s") or 0.0)
+        transit = max(0.0, (back - sent) - lead - played) / 2  # each way, if the network is symmetric
+        chirp_at = sent + transit + lead
+        self.recorder.record_event(
+            "sync_chirp",
+            when=when,
+            played=True,
+            chirp_at=datetime.fromtimestamp(chirp_at).isoformat(timespec="milliseconds"),
+            chirp_epoch=round(chirp_at, 3),
+            uncertainty_s=round(transit, 3),
+            robot_started_at=result.get("started_at"),
+            seconds=result.get("seconds"),
+            sweep_hz=result.get("sweep_hz"),
+        )
+        self.logger.info(f"Sync chirp ({when}) at {chirp_at:.3f} (±{transit:.3f} s)")
+
     async def run(self):
+        await self._sync_chirp("start")
         try:
             await self.api_server.start()  # returns on SIGINT/SIGTERM
         finally:
@@ -663,6 +702,7 @@ class PepperEvolution:
 
     async def shutdown(self):
         self.logger.info("Shutting down components...")
+        await self._sync_chirp("end")
         if getattr(self, "vision", None) is not None:
             await self.vision.stop()
         if getattr(self, "faces", None) is not None:

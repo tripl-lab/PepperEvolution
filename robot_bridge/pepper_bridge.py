@@ -161,6 +161,12 @@ def _pose_moved(a, b, degrees, metres):
 
 OBSTACLE_DISTANCE = 0.45  # metres; sonar reading below this counts as an obstacle
 MAX_ANIMATION_SECONDS = 20.0  # looping animations are stopped after this
+# Sync chirp (#39): a rising sweep, easy to find by cross-correlation in an external camera's audio
+CHIRP_PATH = "/tmp/pepper_sync_chirp.wav"
+CHIRP_SECONDS = 0.6
+CHIRP_FROM, CHIRP_TO = 800.0, 4000.0  # Hz
+CHIRP_RATE = 48000
+CHIRP_LEVEL = 0.5  # of full scale
 SPEECH_STOP_TIMEOUT = 3.0  # /speak/stop keeps stopping for at most this long
 REST_ATTEMPTS = 4  # emergency stop: rest() calls before reporting that the motors are still on
 REST_RETRY_DELAY = 0.3  # seconds between them
@@ -367,6 +373,40 @@ def as_bool(value, default=False):
     if isinstance(value, (int, float)):
         return value != 0
     return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def chirp_samples(seconds=CHIRP_SECONDS, rate=CHIRP_RATE, f0=CHIRP_FROM, f1=CHIRP_TO, level=CHIRP_LEVEL):
+    """A linear sweep from f0 to f1 as 16-bit samples, with 10 ms fades so it starts and ends without a click."""
+    n = int(seconds * rate)
+    fade = int(0.01 * rate)
+    k = (f1 - f0) / seconds
+    out = array.array("h")
+    for i in range(n):
+        t = float(i) / rate
+        gain = min(1.0, i / float(fade), (n - 1 - i) / float(fade))
+        out.append(int(32767 * level * gain * math.sin(2 * math.pi * (f0 * t + 0.5 * k * t * t))))
+    return out
+
+
+def write_chirp(path, rate=CHIRP_RATE):
+    """The chirp as a stereo WAV for ALAudioPlayer."""
+    import wave
+
+    mono = chirp_samples(rate=rate)
+    stereo = array.array("h")
+    for v in mono:
+        stereo.append(v)
+        stereo.append(v)
+    if sys.byteorder != "little":
+        stereo.byteswap()
+    w = wave.open(path, "wb")
+    try:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(stereo.tostring() if hasattr(stereo, "tostring") else stereo.tobytes())
+    finally:
+        w.close()
 
 
 def clamp(value, low, high):
@@ -1582,6 +1622,34 @@ class Robot(object):
 
     # -- audio ----------------------------------------------------------------
 
+    def sync_chirp(self, audio=None):
+        """Play the sync chirp (#39) and say when it started, in this robot's clock and relative to the request.
+
+        ALAudioPlayer plays a WAV written here once; loading it before playing keeps the start close to the reported
+        time. ``audio`` (the microphone tap) is muted meanwhile, so the chirp never reaches speech recognition."""
+        received = time.time()
+        if not os.path.exists(CHIRP_PATH):
+            write_chirp(CHIRP_PATH)
+        player = self.svc("ALAudioPlayer")
+        file_id = player.loadFile(CHIRP_PATH)
+        if audio is not None:
+            audio.speaking_begin()
+        try:
+            started = time.time()
+            player.play(file_id)  # blocks until played
+            ended = time.time()
+        finally:
+            if audio is not None:
+                audio.speaking_end()
+            self._try(lambda: player.unloadFile(file_id))
+        return {
+            "started_at": round(started, 4),
+            "lead_s": round(started - received, 4),
+            "played_s": round(ended - started, 3),
+            "seconds": CHIRP_SECONDS,
+            "sweep_hz": [CHIRP_FROM, CHIRP_TO],
+        }
+
     def record_audio(self, duration):
         duration = clamp(as_float(duration, 3.0), 0.5, 15.0)
         filename = "/tmp/pepper_bridge_recording.wav"
@@ -2408,6 +2476,12 @@ class AnimationHandler(JSONHandler):
         return self.run_in_thread(ROBOT.play_animation, self.arg("name", "") or self.arg("animation", ""))
 
 
+class SyncChirpHandler(JSONHandler):
+    @async_handler
+    def post(self):
+        return self.run_in_thread(ROBOT.sync_chirp, AUDIO)
+
+
 class AnimationListHandler(JSONHandler):
     @async_handler
     def get(self):
@@ -2995,6 +3069,7 @@ def make_app():
             (r"/leds/chest", LEDChestHandler),
             (r"/animation", AnimationHandler),
             (r"/animations", AnimationListHandler),
+            (r"/sync/chirp", SyncChirpHandler),
             (r"/awareness", AwarenessHandler),
             (r"/autonomous_life", AutonomousLifeHandler),
             (r"/audio/record", AudioRecordHandler),

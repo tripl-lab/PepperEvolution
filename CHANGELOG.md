@@ -13,10 +13,10 @@ default.
 - **The second-voice signal no longer outlasts the tester (#25, `SECOND_VOICE`).** The enrolled voice now counts as
   heard in a clip only when the whole clip scores 0.40 or more against it, or two of its 1.5 s windows do; one window
   was enough before. On 2026-11-26 two of a visitor's clips had one window at 0.404 and 0.405, and the signal stayed
-  armed for 11 minutes after the tester went quiet. Replayed through the gate: second voice active from the first
-  signal to the last for 421 s instead of 658 s (the designed 5 minutes plus 60 s), on 43 of 74 turns instead of 65,
-  one more of the visitor's sentences answered (71 of 74); 2026-11-19 (solo) and 2026-12-04 unchanged. Turn records
-  carry the second-best window (`high2`).
+  armed for 11 minutes after the tester went quiet. Replayed through the gate: the last turn with the second voice
+  active came 343 s after the tester's last clip instead of 643 s (the end of the session), on 43 of 74 turns instead
+  of 65, one more of the visitor's sentences answered (71 of 74); 2026-11-19 (solo) and 2026-12-04 unchanged. Turn
+  records carry the second-best window (`high2`).
 - **Voice ID naming a student as the tester (#39): measured, not changed.** No rule on the scores separates them
   (docs/MEMORY.md, "Identity").
 - **Errors on the chest, and a thinking gesture (#1, both off by default).**

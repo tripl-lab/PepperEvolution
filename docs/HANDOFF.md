@@ -203,7 +203,7 @@ About 13 minutes: a visitor talked, danced, shook hands and hugged; the tester m
 - **The decision models worked** (the 2026-11-19 fix): the gate on every turn in 0.04-0.1 s, the router started 5 actions about 0.2 s after hearing, 775 camera judgements at 0.06 s, a wave noticed and answered.
 - **22 of the visitor's sentences went unanswered as side talk**, about 15 of them said to Pepper. The second-voice rule applied to her because the tester had been heard. Fixed in code the same day: the conversation partner (docs/MEMORY.md, "Identity"); replayed, 18 of the 22 are answered, 2026-11-05's side talk unchanged.
 - **Look-around fired 5 times mid-conversation**, each after one of those wrongly dropped sentences, turning the head away from her. Should follow from the fix; check it.
-- **The second-voice signal stayed on for 11 minutes** after the tester went quiet: two of the visitor's clips had a window just over 0.40 against the tester, which counts as the tester being heard and keeps it armed. Open, on #25.
+- **The second-voice signal stayed on for 11 minutes** after the tester went quiet: two of the visitor's clips had a window just over 0.40 against the tester, which counts as the tester being heard and keeps it armed. Fixed in code on 2026-12-05 (#25): the whole clip or two windows must reach 0.40; replayed, active for 421 s instead of 658 s (docs/MEMORY.md, "Identity"). Not yet on the robot.
 - **Her name:** the first pass heard it right; the Cohere second pass replaced it with another name, and Pepper used that until corrected. Pepper asked and she agreed to be remembered; stored by name only (no face or voice), its spelling corrected and kept until forgotten at the tester's request (`memory_admin.py rename`, `keep`).
 - Three first words of 5-6.7 s: she spoke while Pepper was still talking.
 
@@ -387,7 +387,7 @@ About 22 minutes in a classroom: the tester, plus a group of students who agreed
 - The microphones were better than Pepper treats them. Across 53 turns scored against sensor-grade truth, the median error was 17°. Readings labelled "ok" had a median error of 9°.
 - **Corrected:** a first analysis said the largest cluster of sounds beat the mean (51% to 72% within 20°). It had used the turn's processing time as the speech length, so its windows took in other voices. On windows that reproduce the live sound counts, the cluster gave no measurable gain, and the mean was kept.
 - The search failures came from how readings were used: a good reading labelled "do not turn", a turn of 60° where about 160° was needed, and the mind reasoning out positions from conversation history.
-- Voice ID put the voice of a student behind Pepper on the tester (12 of 15 utterances).
+- Voice ID put the voice of a student behind Pepper on the tester (12 of 15 utterances). Measured on 2026-12-05: his voice scores like the tester's in that room (median 0.50 against 0.53; 0.70 for the tester alone in the office), and no bar separates them without losing solo names, so nothing changed (docs/MEMORY.md, "Identity"). Treat a voice name as a weak hint with several people around.
 - Pepper's camera saw nobody in 66% of its frames, with the head pitched up at a seated room.
 
 **External camera as truth:** this worked where conversational anchors misled. The tester wants more sessions like it. Frames went to Claude Code for speaker attribution as a trial (`docs/DATA_FLOWS.md`); the recording consent is to be updated to cover it.

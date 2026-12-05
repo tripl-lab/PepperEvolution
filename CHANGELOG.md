@@ -10,6 +10,15 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **The second-voice signal no longer outlasts the tester (#25, `SECOND_VOICE`).** The enrolled voice now counts as
+  heard in a clip only when the whole clip scores 0.40 or more against it, or two of its 1.5 s windows do; one window
+  was enough before. On 2026-11-26 two of a visitor's clips had one window at 0.404 and 0.405, and the signal stayed
+  armed for 11 minutes after the tester went quiet. Replayed through the gate: second voice active from the first
+  signal to the last for 421 s instead of 658 s (the designed 5 minutes plus 60 s), on 43 of 74 turns instead of 65,
+  one more of the visitor's sentences answered (71 of 74); 2026-11-19 (solo) and 2026-12-04 unchanged. Turn records
+  carry the second-best window (`high2`).
+- **Voice ID naming a student as the tester (#39): measured, not changed.** No rule on the scores separates them
+  (docs/MEMORY.md, "Identity").
 - **Errors on the chest, and a thinking gesture (#1, both off by default).**
   - `CHEST_ERRORS`: the chest LED turns red after a turn that failed and off after the next turn that worked. A turn
     fails when the mind's call fails, or when Pepper says it lost its train of thought or got carried away.

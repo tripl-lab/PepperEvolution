@@ -38,7 +38,11 @@ LOWEST_WINDOWS = 2  # the clip's "low" score is the mean of this many of its wor
 # Set from the held-out evaluation, docs/MEMORY.md ("Identity"); both can be overridden in .env
 CONFIDENT_SCORE = 0.40  # a whole clip this close to someone enrolled: "the voice sounds like them"
 SECOND_VOICE_SCORE = 0.15  # a clip's low score under this: part of it is not the enrolled voice
-PRESENT_SCORE = 0.40  # a window this close: the enrolled voice is in the clip, so another one is a second voice
+# The enrolled voice is in the clip, so another one in it is a second voice: the whole clip this close, or two of its
+# windows (SecondVoiceWatch.enrolled_in). One window was not enough: on 2026-11-26 two of a visitor's clips had one
+# window at 0.404 and 0.405, each counted as the tester heard, and the signal stayed on 11 minutes after the tester went
+# quiet.
+PRESENT_SCORE = 0.40
 ENROLLED_RECENT = 300.0  # seconds after the enrolled voice was last heard in which a voice unlike it is a second voice
 SECOND_VOICE_WINDOW = 60.0  # seconds a second voice keeps the conversation bypass of the addressee gate off
 REMOTE_TIMEOUT = 0.4  # seconds for the GPU machine (about 0.09 s on the tailnet); then the CPU reads this clip
@@ -76,6 +80,7 @@ class VoiceReading:
     score: Optional[float] = None  # the whole clip against the closest enrolled voice
     low: Optional[float] = None  # the mean of its worst windows, each against the closest enrolled voice
     high: Optional[float] = None  # its best window
+    high2: Optional[float] = None  # its second-best window; None with only one window
     person_id: Optional[int] = None  # the closest enrolled person, when ``name`` is set
     name: Optional[str] = None  # set only when confident: the whole clip is close and no part of it is far
     second_voice: bool = False  # the low score says part of this clip is not an enrolled voice
@@ -124,6 +129,7 @@ def read_voice(
         score=whole.score,
         low=low,
         high=scores[-1],
+        high2=scores[-2] if len(scores) >= 2 else None,
         person_id=whole.person_id if known else None,
         name=whole.name if known else None,
         second_voice=mixed,
@@ -146,6 +152,7 @@ def merge_readings(readings: Sequence[VoiceReading]) -> VoiceReading:
         score=max((r.score for r in told), default=None),
         low=min((r.low for r in told), default=None),
         high=max((r.high for r in told), default=None),
+        high2=_second_best([w for r in told for w in (r.high, r.high2) if w is not None]),
         person_id=only,
         name=next((r.name for r in told), None) if only is not None else None,
         second_voice=mixed,
@@ -153,6 +160,10 @@ def merge_readings(readings: Sequence[VoiceReading]) -> VoiceReading:
         via=next((r.via for r in readings if r.via == "local"), next((r.via for r in readings if r.via), None)),
         voice=_mean_voice([r.voice for r in readings if r.voice is not None]),
     )
+
+
+def _second_best(windows: Sequence[float]) -> Optional[float]:
+    return sorted(windows)[-2] if len(windows) >= 2 else None
 
 
 def _mean_voice(voices: Sequence[np.ndarray]) -> Optional[np.ndarray]:
@@ -179,11 +190,19 @@ class SecondVoiceWatch:
         self.heard_at: Optional[float] = None  # the last time another voice was noticed
         self.enrolled_at: Optional[float] = None
 
+    def enrolled_in(self, reading: VoiceReading) -> bool:
+        """Is the enrolled voice in this clip? The whole clip at ``present`` or more, or two of its windows (2.25 s of
+        the clip): a clip holding both voices can score low as a whole. One window is not enough (#25). Replayed in
+        docs/MEMORY.md ("Identity")."""
+        if reading.score is not None and reading.score >= self.present:
+            return True
+        return reading.high2 is not None and reading.high2 >= self.present
+
     def update(self, reading: VoiceReading, now: float) -> bool:
         """Take in one reading. True when it signals a second voice."""
-        if reading.high is None:
+        if reading.score is None:
             return False
-        if reading.high >= self.present:
+        if self.enrolled_in(reading):
             self.enrolled_at = now
         signal = (
             reading.second_voice and self.enrolled_at is not None and now - self.enrolled_at <= self.enrolled_recent

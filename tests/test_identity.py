@@ -244,6 +244,7 @@ class TestReading:
     def test_the_record_holds_numbers_and_no_vector(self):
         record = read_voice(embed_by_loudness, clip(4.0), self.people).record()
         assert record["name"] == "Mira" and record["windows"] == len(window_starts(4 * SAMPLE_RATE))
+        assert record["high2"] <= record["high"]
         json.dumps(record)
         assert "second_voice" not in record
 
@@ -252,12 +253,20 @@ class TestReading:
         mixed = read_voice(embed_by_loudness, clip(5.0, -2.0), self.people)
         merged = merge_readings([known, mixed])
         assert merged.second_voice and merged.name is None and merged.low == mixed.low
+        assert merged.high2 == sorted([known.high, known.high2, mixed.high, mixed.high2])[-2]
+        one_each = [VoiceReading(2.0, windows=1, score=0.3, low=0.45, high=h) for h in (0.45, 0.42)]
+        assert merge_readings(one_each).high2 == 0.42  # the best window of each part: two windows in the utterance
         assert merge_readings([known, known]).name == "Mira"
         assert merge_readings([known]) is known
 
 
-def reading(low=0.5, high=0.6, second_voice=False):
-    return VoiceReading(3.0, windows=4, score=0.5, low=low, high=high, second_voice=second_voice)
+def reading(low=0.5, high=0.6, second_voice=False, score=0.5, high2=0.5):
+    return VoiceReading(3.0, windows=4, score=score, low=low, high=high, high2=high2, second_voice=second_voice)
+
+
+def visitor(high=0.2, high2=0.1):
+    """Someone not enrolled: low as a whole and in most windows."""
+    return reading(low=0.05, high=high, high2=high2, score=0.1, second_voice=True)
 
 
 class TestSecondVoiceWatch:
@@ -269,19 +278,40 @@ class TestSecondVoiceWatch:
     def test_after_the_enrolled_voice(self):
         watch = SecondVoiceWatch()
         assert not watch.update(reading(), 100.0)
-        assert watch.update(reading(low=0.05, high=0.2, second_voice=True), 110.0)
+        assert watch.update(visitor(), 110.0)
 
     def test_a_visitor_alone_is_not_a_second_voice(self):
         """Everyone who is not enrolled scores low, and the enrolled voice was not around."""
         watch = SecondVoiceWatch()
         for t in range(10):
-            assert not watch.update(reading(low=0.05, high=PRESENT_SCORE - 0.1, second_voice=True), float(t))
+            assert not watch.update(visitor(high=PRESENT_SCORE - 0.1), float(t))
         assert not watch.active(10.0)
 
     def test_the_enrolled_voice_long_gone_does_not_count(self):
         watch = SecondVoiceWatch()
         watch.update(reading(), 0.0)
-        assert not watch.update(reading(low=0.05, high=0.2, second_voice=True), 1000.0)
+        assert not watch.update(visitor(), 1000.0)
+
+    def test_one_window_near_the_enrolled_voice_is_not_the_enrolled_voice(self):
+        """#25, 2026-11-26: two of a visitor's clips had one window at 0.404 and 0.405 and kept the signal armed for
+        11 minutes after the tester went quiet."""
+        watch = SecondVoiceWatch()
+        assert not watch.enrolled_in(visitor(high=PRESENT_SCORE + 0.005, high2=0.33))
+        watch.update(reading(), 0.0)  # the tester
+        for t in range(240, 300, 10):  # the visitor talking with Pepper; near the end, one window close to the tester
+            watch.update(visitor(high=PRESENT_SCORE + 0.005), float(t))
+        assert watch.enrolled_at == 0.0
+        assert not watch.update(visitor(), 310.0)  # over ENROLLED_RECENT after the tester: no second voice
+
+    def test_two_windows_or_the_whole_clip_are_the_enrolled_voice(self):
+        watch = SecondVoiceWatch()
+        both = reading(low=0.0, high=0.6, high2=PRESENT_SCORE, score=0.3, second_voice=True)  # both voices in one clip
+        assert watch.enrolled_in(both)
+        assert watch.update(both, 0.0)  # the enrolled voice is in it, and so is another one
+        short = reading(high=0.35, high2=0.3, score=PRESENT_SCORE + 0.05)  # close as a whole, no window close
+        assert watch.enrolled_in(short)
+        one_window = VoiceReading(2.0, windows=1, score=0.3, low=0.45, high=0.45)  # 1.5-2.25 s: only one window
+        assert not watch.enrolled_in(one_window)
 
     def test_a_reading_with_nothing_to_compare_changes_nothing(self):
         watch = SecondVoiceWatch()
@@ -415,7 +445,7 @@ class TestManager:
         return ai, world
 
     named = VoiceReading(3.0, windows=4, score=0.6, low=0.4, high=0.7, person_id=7, name="Mira")
-    mixed = VoiceReading(3.0, windows=4, score=0.3, low=0.05, high=0.6, second_voice=True)
+    mixed = VoiceReading(3.0, windows=4, score=0.3, low=0.05, high=0.6, high2=0.5, second_voice=True)  # both voices
 
     async def answer_once(self, ai):
         """Pepper answered just now, so the conversation bypass applies to what comes next."""

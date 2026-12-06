@@ -14,6 +14,7 @@ Connection details come from flags or the environment (.env is loaded):
 """
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -185,6 +186,24 @@ def is_running(client):
     return bool(out.strip())
 
 
+def code_differs(client):
+    """The deployed files that differ from this checkout (missing counts as differing). The version string cannot
+    tell: 0.8.0 has had several bridges under it."""
+    pairs = [(BRIDGE_FILE, REMOTE_SCRIPT), (LAUNCH_FILE, REMOTE_LAUNCH), (WATCHDOG_FILE, REMOTE_WATCHDOG)]
+    out, _, _ = run_cmd(client, "md5sum " + " ".join(remote for _, remote in pairs) + " 2>/dev/null", check=False)
+    remote_sums = {}
+    for line in (out or "").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            remote_sums[parts[1]] = parts[0]
+    differs = []
+    for local, remote in pairs:
+        with open(local, "rb") as f:
+            if remote_sums.get(remote) != hashlib.md5(f.read()).hexdigest():
+                differs.append(os.path.basename(local))
+    return differs
+
+
 def watchdog_running(client):
     """A live process running watchdog.sh, not just a PID file: after a reboot the old PID can be another process
     (#35: --status said "running" when nothing was)."""
@@ -260,6 +279,11 @@ def deploy(args):
             running = is_running(client)
             print(f"Bridge process: {'running' if running else 'not running'}")
             print(f"Watchdog: {'running' if watchdog_running(client) else 'not running'}")
+            differs = code_differs(client)
+            print(
+                "Code on the robot: "
+                + ("same as this checkout" if not differs else f"differs ({', '.join(differs)}): run deploy.py")
+            )
             restarts, _, _ = run_cmd(client, f"tail -n 3 {WATCHDOG_LOG} 2>/dev/null", check=False)
             if restarts:
                 print("Watchdog log (latest):\n  " + restarts.replace("\n", "\n  "))

@@ -10,6 +10,15 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **A preflight before robot sessions.** `scripts/preflight.py` only reads. It checks:
+  - the bridge's health, battery and emergency stop;
+  - the bridge's newer routes (follow-me's stop count, timelines, the sync chirp);
+  - the front sonar with the floor clear;
+  - Alien3's decision and speech servers;
+  - the speech models, Choregraphe's timelines, who is enrolled (counts only), free disk, and the switches that are on.
+
+  `deploy.py --status` now also says whether the code on the robot matches this checkout, which the version
+  string cannot show.
 - **The second-voice signal no longer outlasts the tester (#25, `SECOND_VOICE`).** The enrolled voice now counts as
   heard in a clip only when the whole clip scores 0.40 or more against it, or two of its 1.5 s windows do; one window
   was enough before. On 2026-11-26 two of a visitor's clips had one window at 0.404 and 0.405, and the signal stayed

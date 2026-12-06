@@ -431,3 +431,30 @@ class TestPidSnippetsInAShell:
         finally:
             other.kill()
             watchdog.kill()
+
+
+class TestCodeDiffers:
+    """--status and scripts/preflight.py: is the code on the robot this checkout's? (the version cannot tell)"""
+
+    def _client(self, deploy, sums):
+        client = FakeSSHClient()
+        out = "\n".join(f"{digest}  {path}" for path, digest in sums.items()).encode()
+        client.exec_command = lambda cmd: (FakeStream(), FakeStream(out), FakeStream())
+        return client
+
+    def _md5(self, path):
+        import hashlib
+
+        return hashlib.md5(Path(path).read_bytes()).hexdigest()
+
+    def test_same(self, deploy):
+        sums = {
+            deploy.REMOTE_SCRIPT: self._md5(deploy.BRIDGE_FILE),
+            deploy.REMOTE_LAUNCH: self._md5(deploy.LAUNCH_FILE),
+            deploy.REMOTE_WATCHDOG: self._md5(deploy.WATCHDOG_FILE),
+        }
+        assert deploy.code_differs(self._client(deploy, sums)) == []
+
+    def test_changed_and_missing(self, deploy):
+        sums = {deploy.REMOTE_SCRIPT: "0" * 32, deploy.REMOTE_LAUNCH: self._md5(deploy.LAUNCH_FILE)}
+        assert deploy.code_differs(self._client(deploy, sums)) == ["pepper_bridge.py", "watchdog.sh"]

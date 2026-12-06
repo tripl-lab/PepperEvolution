@@ -289,7 +289,96 @@ The tester should confirm the migrated marks with `scripts/mark_session.py --lis
 
 The branching now lives in `src/orchestra/route.py` (1b). If the robot session shows any change in when Pepper answers or acts, revert that commit alone. On the two-person session, check the second-voice rule live: no record had it yet.
 
+## Plan for the next robot session (set 2026-12-05)
+
+This replaces the two older lists below ("Next robot session: seeing and the map" and "Before the next robot session"). Every open check from them, and from the 2026-12-04 list, is either in a block here or under "Not this time". About two hours in all; blocks B-E can be dropped or reordered depending on who is there, but keep the order within a block (risk rises down each one).
+
+**Already prepared (2026-12-05).**
+- `.env` has the new switches on: `PERSON_SEARCH`, `SYNC_CHIRP`, `ANIMATION_LIBRARY`, `CHEST_ERRORS` and `THINKING_GESTURE=also`. `FOLLOW_ME` stays off until block D. `SECOND_VOICE` is on, so the #25 fix is live.
+- All of them ran together on the virtual Pepper with the full host. Results:
+  - start-up lines for voice ID, face ID, 99 timelines, and both chirps;
+  - `find_person` swept a full circle and reported nobody, and `follow_person` refused with nobody in view;
+  - Ctrl-C played the end chirp and shut down completely.
+- Not tried there:
+  - a dance (the simulator's battery reads 0 %, and the mind declined);
+  - the thinking gesture (the simulator has no `animations/` package; on the robot `Thinking_1` has played in replies since 2026-10-08).
+- `scripts/preflight.py` checks everything below and only reads; it was run against the virtual Pepper and Alien3.
+- `deploy.py --status` now also says whether the code on the robot is this checkout's. The version cannot tell: 0.8.0 has had several bridges under it.
+
+**A. Start (Claude, about 15 minutes; the tester powers Pepper on)**
+1. **Before the deploy, record the cold boot.** About 3 minutes after power-on, run `deploy.py --status`: did the bridge and watchdog come up by themselves? This is one more reading on the old watchdog (#35). "Code on the robot: differs" is expected.
+2. Run a plain `python robot_bridge/deploy.py` (it uploads `watchdog.sh` too), then `deploy.py --status`: it should say "same as this checkout".
+3. Run `python scripts/preflight.py` with Pepper in the open space and the floor ahead clear.
+   - Everything should be OK; battery at 50 % or more.
+   - **Front sonar:** with nothing ahead, follow-me needs a reading over about 1.2 m. It read 0.7 m on 2026-09-22. If it is low again, block D is off and the 0.8 m bound needs the tester's decision.
+4. **Alien3 must be free of other GPU work:** the shared Ollama (`:11434`) should have nothing loaded, and ours only our models.
+5. GoPro, if there is one: start recording **before** the host, so it hears the start chirp.
+6. Claude starts the host. Check the start-up log: "Voice identification on: 1 enrolled", "Face identification on: 1 enrolled", "Animation library: 396 installed, 99 Choregraphe timelines" and "Sync chirp (start)", with the chirp audible.
+7. Send one typed message before anyone talks. In the rehearsal the first decision call timed out while Alien3 loaded the models.
+
+**B. The tester alone, nothing moves but the head (about 25 minutes)**
+1. **Chest and thinking gesture (#1):**
+   - Ask something slow: `Thinking_1` reads as thinking, not a twitch, and does not clash with the reply's own gesture.
+   - The chest goes red only after a turn whose call to the mind failed. A refused move does not do it, so there is no way to provoke it on purpose. If a turn fails during the day, check that the red shows in daylight and goes back on the next good turn. If none fails, it stays checked offline only.
+2. **Head pitch (#39, item 4):** standing at 1 m, the face stays in view; at 2-3 m, "Around you" says "standing".
+3. **Glances (#33):** speak out of view at each side and behind. The head turns once, then face tracking takes over.
+4. **Faces (#14):**
+   - At 1, 2 and 4 m: "is here" within a few seconds of coming into view; note the distance where it stops.
+   - A photo of the tester on a phone, centred, 30-40 cm away, for 5 s with the tester out of view. It is expected to match. Write down that it does.
+5. **Waving and things seen as people (#32, #33):**
+   - Wave from 2 m and 4 m, hold up an object, then talk with your hands without waving.
+   - Leave a bag in view and ask what changed.
+   - **For #32:** two minutes with a monitor in view and nobody in front of Pepper (`RECORD_CAMERA` is on). These are the frames the #32 benchmark needs.
+
+**C. The tester alone, Pepper turns in place (open space, about 25 minutes, nobody within reach of the arms)**
+1. **Voice directions and the search (#39, items 1-2):** each with nobody in view.
+   - "Turn to me" from behind Pepper;
+   - "I'm at your three o'clock" from its right;
+   - "I'm at your nine o'clock, find me".
+   - Check each time: the body turns with the head straight (the head never leads), it faces you once you are seen, and face tracking comes back afterwards.
+   - "Stop" mid-search ends it.
+2. **Dances (#40):**
+   - "Dance for us": Disco, not a gesture.
+   - "Stop" mid-dance (by voice, then the web Stop): stops at once.
+   - Stand within a metre in front: asked to step back. Keep the sides clear; the camera cannot see them.
+   - Afterwards Claude reads `results/robot/installed_behaviors.json` for dance apps outside `animations/`.
+
+**D. Driving (only with a good sonar reading; tester present, floor clear, a second person at the web Stop button)**
+1. **Follow me (#18):** Claude sets `FOLLOW_ME=true` and restarts the host. Then run the checks in item 11 of the 2026-12-04 list, below, in their order (the first, the sonar, is done in A3).
+2. **"Come to me" from out of view (#24):** the camera fallback during a drive.
+
+**E. With a second person (about 20 minutes; consent first, as always)**
+1. **Room model (#39, item 3):** two people at 9 and 3 o'clock. Pepper faces one; then ask "where is the other person?" and "turn to them". After a 90° turn, the hours should change.
+2. **Side talk (#25, fix live), with `LOOK_AROUND`:**
+   - the two talk to each other near Pepper: it stops joining in within a turn or two, and the head turns once towards the second voice;
+   - one of them asks Pepper something by name: answered;
+   - "stop" during the side talk: obeyed.
+   - Note any answer the second voice wrongly suppressed.
+3. **Seated (#39, item 4):** both sit at a table. The camera sees faces, not ceiling lights, and "Around you" says "sitting".
+
+**F. End (about 25 minutes)**
+1. **Ctrl-C:** the end chirp is audible, and the host shuts down completely.
+2. The tester runs `scripts/mark_session.py` (solo or others).
+3. Claude runs `scripts/review_session.py`, and `scripts/find_sync_chirp.py <session> <GoPro wavs>` if there was a camera.
+4. **Cold boot (#35), with the new watchdog.**
+   - **Do not run `deploy.py --stop`.** Put Pepper in rest, then `qicli call ALSystem.shutdown` over SSH.
+   - Power on, wait 3 minutes, run `deploy.py --status`. Do the same a second time, with no deploy or `--stop` between.
+   - Both must show the bridge and watchdog running and `/health` answering. The second boot is the case that failed on 2026-10-27.
+   - Then shut down the usual way.
+
+**Not this time**
+- **The map (#36), items 9-11 of "Before the next robot session":** these need their own session, with both rooms cleared. The `ALNavigation` methods are present (2026-11-19).
+- **Optional, only if time is left:**
+  - the beamforming A/B and the second pass's delay (items 3 and 5);
+  - cutting the link to Alien3 mid-session.
+- **Serial console (#34, #35):** only if a cold boot in F still fails.
+- **Alien3's `nvidia-smi`:** for the Hub admins.
+- **The tester to decide before visitors come:** whether the recording notice should say that voices and faces are compared with enrolled ones as they are heard.
+
 ## Next robot session: seeing and the map (set 2026-11-05)
+
+*Superseded by "Plan for the next robot session (set 2026-12-05)" above; kept for the details it points to.*
+
 
 *Updated 2026-11-19, after a short solo session (results above).* Done that day, so not to repeat: plain `deploy.py` (the camera-rate fix works), voice identification alone (no false second voice; remote readings 0.08-0.14 s, none late), faces read at 1 fps with nothing dropped, the orchestrator ledger on every turn. `.env` now also has `VOICE_ID`, `SECOND_VOICE`, `VOICE_ID_URL`, `FACE_ID`, `LOOK_AROUND` and `EXPECTATIONS` on. Changed in code since, to check on the robot:
 - **Rough voice directions place nobody** (1757d3f). On a reading from too few sounds, or ones that disagree, the Around-you line no longer says "you heard someone ... (turn N ...)". Check: "turn to me" from beside or behind with nobody in view; Pepper should look with its head first (as the tester asked on 2026-11-19) rather than turn its body on a guess. If it still turns its body on nothing, the prompt needs a rule, not the state.
@@ -315,6 +404,8 @@ Two people (#25): the camera does not solve this (the colleague is in only a han
 Also open: one sentence from behind missed live (item 8), and a live record of the beamformer's state would settle why.
 
 ## Before the next robot session
+
+*Superseded by "Plan for the next robot session (set 2026-12-05)"; its items are referred to from there by number.*
 
 *Updated 2026-10-28.* Hearing and seeing first, then the map, with driving between rooms last.
 
@@ -492,6 +583,6 @@ The previous session's standing instruction from the user: once Pepper is on the
 - voice direction (#31) and things seen as people (#32);
 - more of the reflection loop: initiative has been judged and kept.
 
-Since 2026-12-04 the top of the list is the direction work in #39, then the animation library (#40).
+Since 2026-12-04 the top of the list is the direction work in #39, then the animation library (#40). The next session's plan, with everything built since, is "Plan for the next robot session (set 2026-12-05)".
 
 `ROADMAP.md` has the full plan.

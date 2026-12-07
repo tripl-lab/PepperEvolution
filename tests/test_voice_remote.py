@@ -211,3 +211,85 @@ class TestRemoteVoices:
         await voices.start()
         assert voices._clock() < voices._remote_off_until
         voices.close()
+
+
+class FakeInputs(dict):
+    def to(self, *args, **kwargs):
+        return self
+
+
+class FakeProcessor:
+    """Records how the server asks for a transcription: v1's call or v2's ``apply_transcription_request``."""
+
+    calls = []
+
+    @classmethod
+    def from_pretrained(cls, path):
+        return cls()
+
+    def __call__(self, x, **kwargs):
+        FakeProcessor.calls.append(("v1", kwargs.get("language")))
+        return FakeInputs()
+
+    def apply_transcription_request(self, x, language, transcript_mode):
+        FakeProcessor.calls.append(("v2", language, transcript_mode))
+        return FakeInputs(audio_chunk_index=[0])
+
+    def decode(self, out, skip_special_tokens, audio_chunk_index=None):
+        return ["  some   words "]
+
+
+class FakeModel:
+    @classmethod
+    def from_pretrained(cls, path, dtype=None):
+        return cls()
+
+    def to(self, device):
+        return self
+
+    def eval(self):
+        return self
+
+    def generate(self, **kwargs):
+        return [1, 2, 3]
+
+
+class TestFullModel:
+    """Cohere Transcribe (03-2026) and Cohere Transcribe 2 are told apart by the folder's config.json."""
+
+    @pytest.fixture
+    def fakes(self, monkeypatch):
+        import contextlib
+        import sys
+
+        torch = SimpleNamespace(
+            bfloat16="torch.bfloat16", float32="torch.float32", inference_mode=contextlib.nullcontext
+        )
+        transformers = SimpleNamespace(
+            AutoProcessor=FakeProcessor,
+            AutoModelForSpeechSeq2Seq=FakeModel,
+            CohereAsrForConditionalGeneration=FakeModel,
+        )
+        monkeypatch.setitem(sys.modules, "torch", torch)
+        monkeypatch.setitem(sys.modules, "transformers", transformers)
+        FakeProcessor.calls = []
+
+    def folder(self, tmp_path, name, model_type):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "config.json").write_text('{"model_type": "%s"}' % model_type)
+        return str(d)
+
+    def test_version_2_uses_its_transcription_request(self, fakes, tmp_path):
+        model = server_module().FullModel(
+            self.folder(tmp_path, "cohere-transcribe-2.0", "cohere_asr_v2"), "cpu", "clean"
+        )
+        assert model.v2 and model.name == "cohere-transcribe-2.0"
+        assert model.transcribe(b"\x01\x00" * 1600, "en") == "some words"
+        assert FakeProcessor.calls[-1] == ("v2", "en", "clean")
+
+    def test_the_first_version_is_asked_as_before(self, fakes, tmp_path):
+        model = server_module().FullModel(self.folder(tmp_path, "cohere-transcribe-03-2026", "cohere_asr"), "cpu")
+        assert not model.v2
+        assert model.transcribe(b"\x01\x00" * 1600, "en") == "some words"
+        assert FakeProcessor.calls[-1] == ("v1", "en")

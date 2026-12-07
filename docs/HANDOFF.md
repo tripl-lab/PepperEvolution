@@ -289,6 +289,46 @@ The tester should confirm the migrated marks with `scripts/mark_session.py --lis
 
 The branching now lives in `src/orchestra/route.py` (1b). If the robot session shows any change in when Pepper answers or acts, revert that commit alone. On the two-person session, check the second-voice rule live: no record had it yet.
 
+## Speech: Cohere Transcribe 2 checked (2026-12-07); the second pass stays on 03-2026
+
+Cohere released Transcribe 2 (2B) and 2 Nano (0.5B) on 2026-12-07: Apache 2.0, open weights, the successor to the
+03-2026 model our second pass uses. The card claims much better far-field English (8.1 % word errors against 15.0 %)
+and no output on non-speech (0 % of clips against 48.7 %). Measured on Pepper's audio the same day, with the full models
+in bf16 on Alien3 next to the live 03-2026 server (session clips sent from the desktop, nothing kept on Alien3):
+
+| | 03-2026 (live) | 2.0 | 2.0 Nano |
+| --- | ---: | ---: | ---: |
+| Read speech in Pepper's fan noise, word errors (leaderboard normaliser), 120 clips at each level: clean / 15 / 11 / 7 / 3 dB | 1.1 / 1.0 / 1.2 / 1.5 / 2.4 % | 1.2 / 1.2 / 1.5 / 1.6 / 2.2 % | 1.6 / 1.8 / 2.0 / 2.6 / 2.8 % |
+| Fan noise alone, clips with any text (240) | 22 | 0 | 0 |
+| 20 robot utterances with corrected references, word errors (93 words) | 2 | 4 | 5 |
+| 472 session utterances: no text where 03 had some | - | 18 | 10 |
+| Where 2.0 and 03 differ (151 clips), Whisper large-v3-turbo sides with | 68 | 64 | - |
+| Alien3 round trip from the desktop, median: under 4 s / 4-8 s / longer | 0.06 / 0.08 / 0.11 s | 0.09 / 0.14 / 0.20 s | 0.06 / 0.09 / 0.13 s |
+
+- **No accuracy gain on our audio.** On read speech under fan noise, 2.0 and 03 are level (2.0 a little ahead only at
+  3 dB); most raw differences were spelling and number style ("ardour", "missus", "ten"), which the normaliser
+  removes. Nano is behind both.
+- **No invented text from noise.** 03 wrote "Thank you." or "Thanks for watching!" on 11 % of fan-noise-only clips and
+  on a few real session clips; 2.0 never does. This is the clearest gain, and the reason the host only sends what
+  Nemotron found words in.
+- **But 2.0 drops short, quiet speech.** On 18 of 472 session utterances it returned nothing; about 6 were noise 03 had
+  turned into "Thank you.", the rest real short phrases at a distance (in the tester's sessions "Hey, Pepper" and
+  "Look at me"; in sessions with others, one- to four-word answers). Beam search, language detection and raising the level did not bring them back (4 of 18 at -20 dBFS).
+  Live this would cost nothing (an empty second pass keeps Nemotron's text) but gains nothing either.
+- **Reading the tester's own clips where they differ,** 2.0 is right more often on commands to Pepper ("Hey Pepper,
+  shake my hand" for 03's "paper shake my hand", "Pepper, turn 90 degrees", "Hey Pepper" for "Hey Deborah"), and
+  03 on a few ("shake on it", "out of the lab"). Whisper is no referee here: it invents "Thank you." as 03 does.
+- **The desktop fallback:** no sherpa-onnx package yet (sherpa-onnx #4418, opened on release day). Nano in fp32 through
+  transformers on the desktop's CPU takes 0.4 / 0.7 / 1.0 s by clip length, the same as today's int8 03-2026 package,
+  but would need torch and transformers from its main branch on the host.
+
+**Decision:** keep 03-2026 for the next robot session. `scripts/stt_server.py` now also serves Transcribe 2 (it tells
+the models apart by `config.json`; `--mode verbatim|clean`), so switching is one restart on Alien3. The models are
+in `~/pepper-stt/ct2` with their own venv (transformers from main at 4d3c8dc, torch from the shared conda env); the
+live server, `hf-venv` and `~/pepper-stt/stt_server.py` were not touched. What would settle it: corrected references
+for 100 or so of the tester's own session utterances, so the comparison stops depending on Whisper; and a sherpa-onnx
+release for the desktop fallback.
+
 ## Plan for the next robot session (set 2026-12-05)
 
 This replaces the two older lists below ("Next robot session: seeing and the map" and "Before the next robot session"). Every open check from them, and from the 2026-12-04 list, is either in a block here or under "Not this time". About two hours in all; blocks B-E can be dropped or reordered depending on who is there, but keep the order within a block (risk rises down each one).

@@ -10,6 +10,11 @@ Built offline after the 2026-10-22 robot session; nothing below has run on the r
 so the next deploy needs `python robot_bridge/deploy.py --install-autostart`. All the new switches are off by
 default.
 
+- **`scripts/stt_server.py` serves Cohere Transcribe 2 and 2 Nano** as well as 03-2026, told apart by the model
+  folder's `config.json` (`--mode verbatim|clean` for 2). Checked on Pepper's audio on 2026-12-07 and not adopted:
+  level with 03-2026 on read speech in fan noise, no invented text on noise alone (03: 11 % of clips), but no text on 18
+  of 472 session utterances, mostly short phrases at a distance. Numbers in `docs/HANDOFF.md`.
+
 - **A preflight before robot sessions.** `scripts/preflight.py` only reads. It checks:
   - the bridge's health, battery and emergency stop;
   - the bridge's newer routes (follow-me's stop count, timelines, the sync chirp);

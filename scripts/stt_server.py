@@ -51,11 +51,12 @@ log = logging.getLogger("stt_server")
 
 
 class FullModel:
-    """The Hugging Face model in bf16 on the GPU (transformers' native Cohere ASR support, no remote code)."""
+    """The Hugging Face model on the GPU in bf16 (transformers' native Cohere ASR support, no remote code): Cohere
+    Transcribe (03-2026) or Cohere Transcribe 2 and 2 Nano (``cohere_asr_v2``, transformers from its main branch until
+    the next release), told apart by the folder's ``config.json``."""
 
-    def __init__(self, model_dir: str, provider: str):
+    def __init__(self, model_dir: str, provider: str, mode: str = "verbatim"):
         import torch
-        from transformers import AutoProcessor, CohereAsrForConditionalGeneration
 
         self.torch = torch
         self.device = "cuda" if provider == "cuda" else "cpu"
@@ -64,18 +65,38 @@ class FullModel:
         self.args = {"provider": f"{self.device} {str(self.dtype).replace('torch.', '')}"}
         started = time.monotonic()
         d = os.path.expanduser(model_dir)
-        self.processor = AutoProcessor.from_pretrained(d)
-        self.model = CohereAsrForConditionalGeneration.from_pretrained(d, dtype=self.dtype).to(self.device).eval()
+        with open(os.path.join(d, "config.json")) as f:
+            self.v2 = json.load(f).get("model_type") == "cohere_asr_v2"
+        self.name = os.path.basename(os.path.normpath(d))
+        self.mode = mode  # v2 only: "verbatim" keeps fillers and repeats, "clean" leaves them out
+        if self.v2:
+            from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
+
+            self.processor = AutoProcessor.from_pretrained(d)
+            self.model = AutoModelForSpeechSeq2Seq.from_pretrained(d, dtype=self.dtype).to(self.device).eval()
+        else:
+            from transformers import AutoProcessor, CohereAsrForConditionalGeneration
+
+            self.processor = AutoProcessor.from_pretrained(d)
+            self.model = CohereAsrForConditionalGeneration.from_pretrained(d, dtype=self.dtype).to(self.device).eval()
         self.transcribe(b"\x00\x00" * SAMPLE_RATE, "en")  # the first call compiles kernels: not on a real utterance
-        log.info("full model ready in %.1f s (%s)", time.monotonic() - started, self.args["provider"])
+        log.info("%s ready in %.1f s (%s)", self.name, time.monotonic() - started, self.args["provider"])
 
     def transcribe(self, pcm: bytes, language: str) -> str:
         x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
         with self.lock, self.torch.inference_mode():
-            inputs = self.processor(x, sampling_rate=SAMPLE_RATE, return_tensors="pt", language=language)
+            if self.v2:
+                inputs = self.processor.apply_transcription_request(x, language=language, transcript_mode=self.mode)
+            else:
+                inputs = self.processor(x, sampling_rate=SAMPLE_RATE, return_tensors="pt", language=language)
             inputs = inputs.to(self.device, dtype=self.dtype)
             out = self.model.generate(**inputs, max_new_tokens=256)
-            text = self.processor.decode(out, skip_special_tokens=True)
+            if self.v2:
+                text = self.processor.decode(
+                    out, skip_special_tokens=True, audio_chunk_index=inputs["audio_chunk_index"]
+                )
+            else:
+                text = self.processor.decode(out, skip_special_tokens=True)
         return " ".join((text[0] if isinstance(text, list) else text).split())
 
 
@@ -178,7 +199,7 @@ def handler(recognizer, embedder=None):
                     200,
                     {
                         "ok": True,
-                        "model": "cohere-transcribe",
+                        "model": getattr(recognizer, "name", "cohere-transcribe"),
                         "provider": recognizer.args["provider"],
                         "voice_model": embedder.name if embedder is not None else None,
                     },
@@ -251,7 +272,14 @@ def load_embedder(path: str, provider: str, threads: int):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", required=True, help="cohere-transcribe-03-2026 or sherpa-onnx-cohere-transcribe-*")
+    parser.add_argument(
+        "--model",
+        required=True,
+        help="cohere-transcribe-2.0, cohere-transcribe-03-2026 or sherpa-onnx-cohere-transcribe-*",
+    )
+    parser.add_argument(
+        "--mode", default="verbatim", choices=["verbatim", "clean"], help="Cohere Transcribe 2: keep fillers or not"
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=11436)
     parser.add_argument("--provider", default="cuda", choices=["cuda", "cpu"])
@@ -264,7 +292,9 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     full = os.path.exists(os.path.join(os.path.expanduser(args.model), "model.safetensors"))
-    recognizer = FullModel(args.model, args.provider) if full else Recognizer(args.model, args.provider, args.threads)
+    recognizer = (
+        FullModel(args.model, args.provider, args.mode) if full else Recognizer(args.model, args.provider, args.threads)
+    )
     embedder = load_embedder(args.voice_model, args.provider, args.threads)
     server = ThreadingHTTPServer((args.host, args.port), handler(recognizer, embedder))
     log.info("listening on %s:%d", args.host, args.port)

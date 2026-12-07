@@ -329,6 +329,13 @@ live server, `hf-venv` and `~/pepper-stt/stt_server.py` were not touched. What w
 for 100 or so of the tester's own session utterances, so the comparison stops depending on Whisper; and a sherpa-onnx
 release for the desktop fallback.
 
+**Grading pack, ready for the tester (2026-12-07).** 100 of the tester's solo utterances: all 45 where 03 and 2.0
+differ, and 55 where they agree, picked at random. It is in `results/grading/transcribe2/` (git-ignored). Run
+`.venv/bin/python scripts/grade_utterances.py results/grading/transcribe2`. It plays each clip and shows the candidate
+texts without saying which recogniser wrote which. Type a number if one is exactly right, the real words if none is,
+or `-` if nothing was said. It saves after every clip, so it can be done in sittings. `--score` then gives word
+errors for Nemotron, 03, 2.0 and Nano. Tracked in #41, with the sherpa-onnx package.
+
 ## Plan for the next robot session (set 2026-12-05)
 
 This replaces the two older lists below ("Next robot session: seeing and the map" and "Before the next robot session"). Every open check from them, and from the 2026-12-04 list, is either in a block here or under "Not this time". About two hours in all; blocks B-E can be dropped or reordered depending on who is there, but keep the order within a block (risk rises down each one).
@@ -405,6 +412,7 @@ This replaces the two older lists below ("Next robot session: seeing and the map
    - Power on, wait 3 minutes, run `deploy.py --status`. Do the same a second time, with no deploy or `--stop` between.
    - Both must show the bridge and watchdog running and `/health` answering. The second boot is the case that failed on 2026-10-27.
    - Then shut down the usual way.
+5. **Afterwards, not during (the GPU stays free while Pepper runs):** replay the session's utterances through Cohere Transcribe 2 and Nano, which are still on Alien3 in `~/pepper-stt/ct2`. A new room and new distances test them where the earlier sessions couldn't. If the session was solo, add its clips to the grading pack (see "Speech: Cohere Transcribe 2 checked").
 
 **Not this time**
 - **The map (#36), items 9-11 of "Before the next robot session":** these need their own session, with both rooms cleared. The `ALNavigation` methods are present (2026-11-19).

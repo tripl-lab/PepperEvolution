@@ -14,6 +14,8 @@ default.
   folder's `config.json` (`--mode verbatim|clean` for 2). Checked on Pepper's audio on 2026-12-07 and not adopted:
   level with 03-2026 on read speech in fan noise, no invented text on noise alone (03: 11 % of clips), but no text on 18
   of 472 session utterances, mostly short phrases at a distance. Numbers in `docs/HANDOFF.md`.
+- **`scripts/grade_utterances.py`**: blind grading of recorded utterances. It plays each clip and shows the candidate
+  texts unlabelled and shuffled; `--score` gives word errors per recogniser. Watching Transcribe 2 is #41.
 
 - **A preflight before robot sessions.** `scripts/preflight.py` only reads. It checks:
   - the bridge's health, battery and emergency stop;
